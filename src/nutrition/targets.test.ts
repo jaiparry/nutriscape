@@ -1,0 +1,116 @@
+/// <reference types="node" />
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { NUTRIENTS } from './nutrients.ts';
+import { bmr, computeTargets, energyTarget, referenceWeight, statusFor, type Profile } from './targets.ts';
+
+const man: Profile = {
+  sex: 'male', age: 25, heightCm: 180, weightKg: 80, activity: 'moderate', goal: 'gain',
+  training: 'strength', trainingHoursPerWeek: 5, sun: 'some', diet: 'omnivore', smoker: false, lifeStage: 'none',
+};
+const woman: Profile = {
+  sex: 'female', age: 34, heightCm: 165, weightKg: 62, activity: 'light', goal: 'maintain',
+  training: 'none', trainingHoursPerWeek: 0, sun: 'low', diet: 'vegan', smoker: false, lifeStage: 'none',
+};
+
+test('every catalogue nutrient has a target entry, and nothing extra', () => {
+  for (const p of [man, woman]) {
+    const t = computeTargets(p);
+    for (const n of NUTRIENTS) assert.ok(t[n.id], `missing target for ${n.id}`);
+    for (const id of Object.keys(t)) assert.ok(NUTRIENTS.some((n) => n.id === id), `target for unknown nutrient ${id}`);
+  }
+});
+
+test('every number is finite and non-negative, and min <= target <= max', () => {
+  const profiles: Profile[] = [man, woman,
+    { ...woman, lifeStage: 'pregnant3', diet: 'omnivore' },
+    { ...woman, lifeStage: 'breastfeeding' },
+    { ...man, age: 16, weightKg: 60, heightCm: 172 },
+    { ...man, age: 72, activity: 'sedentary', training: 'none', trainingHoursPerWeek: 0, goal: 'maintain' },
+    { ...man, weightKg: 140, goal: 'lose' },
+    { ...man, training: 'endurance', trainingHoursPerWeek: 12, activity: 'athlete' },
+  ];
+  for (const p of profiles) {
+    for (const [id, t] of Object.entries(computeTargets(p))) {
+      for (const k of ['min', 'target', 'max', 'supplementMax'] as const) {
+        const v = t[k];
+        if (v !== undefined) assert.ok(Number.isFinite(v) && v >= 0, `${id}.${k} = ${v}`);
+      }
+      if (t.min !== undefined && t.target !== undefined) assert.ok(t.min <= t.target, `${id}: min ${t.min} > target ${t.target}`);
+      if (t.target !== undefined && t.max !== undefined && t.kind !== 'info') assert.ok(t.target <= t.max, `${id}: target ${t.target} > max ${t.max}`);
+    }
+  }
+});
+
+test('Mifflin–St Jeor matches the published formula', () => {
+  assert.equal(bmr(man), 10 * 80 + 6.25 * 180 - 5 * 25 + 5); // 1805
+  assert.equal(bmr(woman), 10 * 62 + 6.25 * 165 - 5 * 34 - 161);
+});
+
+test('energy goals shift the target the right way, never below resting needs', () => {
+  const maintain = energyTarget({ ...man, goal: 'maintain' }).target;
+  assert.ok(energyTarget({ ...man, goal: 'gain' }).target > maintain);
+  assert.ok(energyTarget({ ...man, goal: 'lose' }).target < maintain);
+  const tinyLoser = { ...woman, weightKg: 48, heightCm: 152, activity: 'sedentary' as const, goal: 'lose' as const };
+  assert.ok(energyTarget(tinyLoser).target >= bmr(tinyLoser) * 1.1 - 1);
+});
+
+test('pregnancy pauses weight-loss deficits', () => {
+  const p = { ...woman, goal: 'lose' as const, lifeStage: 'pregnant2' as const };
+  assert.equal(energyTarget(p).target, energyTarget({ ...p, goal: 'maintain' }).target);
+});
+
+test('protein: strength training and gaining gives ~1.8 g/kg', () => {
+  assert.equal(computeTargets(man).protein.target, Math.round(1.8 * 80));
+  assert.equal(computeTargets(man).protein.min, 60); // UK RNI 0.75 g/kg
+});
+
+test('obese reference weight is lower than actual weight', () => {
+  const heavy = { ...man, weightKg: 140 };
+  assert.ok(referenceWeight(heavy) < 140);
+  assert.ok(referenceWeight(heavy) > 27 * 1.8 * 1.8);
+  assert.equal(referenceWeight(man), 80);
+});
+
+test('UK RNIs land where the tables say', () => {
+  const t = computeTargets(man);
+  assert.equal(t.vitC.target, 40);
+  assert.equal(t.vitD.target, 10);
+  assert.equal(t.calcium.target, 700);
+  assert.equal(t.iron.target, 8.7);
+  assert.equal(t.zinc.target, 9.5);
+  assert.equal(t.selenium.target, 75);
+  assert.equal(t.sodium.max, 2400);
+  const w = computeTargets({ ...woman, diet: 'omnivore' });
+  assert.equal(w.iron.target, 14.8);
+  assert.equal(w.magnesium.target, 270);
+});
+
+test('vegan diet raises iron and zinc targets', () => {
+  const omni = computeTargets({ ...woman, diet: 'omnivore' });
+  const vegan = computeTargets(woman);
+  assert.ok(vegan.iron.target! > omni.iron.target!);
+  assert.ok(vegan.zinc.target! > omni.zinc.target!);
+});
+
+test('smokers get more vitamin C', () => {
+  assert.equal(computeTargets({ ...man, smoker: true }).vitC.target, 75);
+});
+
+test('nutrients with no upper limit expose no max', () => {
+  const t = computeTargets(man);
+  for (const id of ['vitB12', 'vitK', 'potassium', 'magnesium']) assert.equal(t[id].max, undefined, id);
+});
+
+test('status classification', () => {
+  const t = computeTargets(man);
+  assert.equal(statusFor(0, t.vitC), 'low');
+  assert.equal(statusFor(20, t.vitC), 'below');
+  assert.equal(statusFor(60, t.vitC), 'good');
+  assert.equal(statusFor(1000, t.sodium), 'good');
+  assert.equal(statusFor(2300, t.sodium), 'high');
+  assert.equal(statusFor(3000, t.sodium), 'over');
+  assert.equal(statusFor(500, t.cholesterol), 'none');
+  assert.equal(statusFor(t.energy.target!, t.energy), 'good');
+  assert.equal(statusFor(t.energy.max! + 1, t.energy), 'over');
+});
