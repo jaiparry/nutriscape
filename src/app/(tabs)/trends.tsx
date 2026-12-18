@@ -75,15 +75,23 @@ export default function Trends() {
   const alcoholWeek = weekDays.reduce((a, d) => a + (d.total.alcohol ?? 0), 0);
 
   const insights = useMemo(() => {
-    if (!targets || loggedDays === 0) return { low: [] as { id: string; pct: number }[], over: [] as { id: string; days: number }[] };
+    if (!targets || loggedDays === 0) return { low: [] as { id: string; pct: number }[], over: [] as { id: string; days: number }[], unknown: [] as string[] };
     const low: { id: string; pct: number }[] = [];
+    const unknown: string[] = [];
+    const logged = days.filter((d) => d.entryCount > 0);
     const over: { id: string; days: number }[] = [];
     for (const n of NUTRIENTS) {
       if (n.hidden || n.sparseData || n.group === 'energy') continue;
       const t = targets[n.id];
       if (!t || t.kind === 'info') continue;
       const a = combinedAmount(avg, n.id, t.combinedWith);
-      if (t.kind === 'reach' && statusFor(a, t) === 'low') low.push({ id: n.id, pct: fillFraction(a, t) });
+      // If most days include foods with no value for this nutrient, a low average says
+      // more about the data than about the diet, so don't call it low.
+      const patchy = logged.filter((d) => d.missing.has(n.id)).length > logged.length / 2;
+      if (t.kind === 'reach' && statusFor(a, t) === 'low') {
+        if (patchy) unknown.push(n.id);
+        else low.push({ id: n.id, pct: fillFraction(a, t) });
+      }
       if (t.max !== undefined) {
         const overDays = days.filter((d) => d.entryCount > 0 && combinedAmount(d.total, n.id, t.combinedWith) > t.max!).length;
         if (overDays > 0) over.push({ id: n.id, days: overDays });
@@ -91,7 +99,7 @@ export default function Trends() {
     }
     low.sort((a, b) => a.pct - b.pct);
     over.sort((a, b) => b.days - a.days);
-    return { low, over };
+    return { low, over, unknown };
   }, [targets, avg, days, loggedDays]);
 
   if (!targets) return null;
@@ -123,7 +131,7 @@ export default function Trends() {
           <SectionTitle>Protein</SectionTitle>
           <Glass><DailyChart values={protein} target={targets.protein.target} unit="g" dates={dates} color={C.auroraTeal} /></Glass>
 
-          {(insights.low.length > 0 || insights.over.length > 0) && (
+          {(insights.low.length > 0 || insights.over.length > 0 || insights.unknown.length > 0) && (
             <>
               <SectionTitle>Patterns</SectionTitle>
               <Glass>
@@ -146,6 +154,14 @@ export default function Trends() {
                         {NUTRIENT_BY_ID[id].name} <Text style={{ color: C.textDim }}>· {d} of {loggedDays} logged days</Text>
                       </Text>
                     ))}
+                  </View>
+                )}
+                {insights.unknown.length > 0 && (
+                  <View style={{ marginTop: insights.low.length || insights.over.length ? S.lg : 0 }}>
+                    <Text style={[F.tiny, { color: C.info }]}>Not enough data</Text>
+                    <Text style={[F.small, { marginTop: 2 }]}>
+                      {insights.unknown.map((id) => NUTRIENT_BY_ID[id].name).join(', ')} look low, but most of your logged foods have no figure for them, so the real amount is probably higher.
+                    </Text>
                   </View>
                 )}
               </Glass>

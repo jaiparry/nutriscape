@@ -115,7 +115,8 @@ function FoodList({ foods, onPick, onQuick }: { foods: FoodSnapshot[]; onPick: (
 
 // ── Search ─────────────────────────────────────────────────────────────
 
-function SearchPanel({ ownFoods, snapOf, onPick, onQuick }: {
+function SearchPanel({ ownFoods, snapOf, onPick, onQuick, initialQuery = '' }: {
+  initialQuery?: string;
   ownFoods: FoodRecord[];
   snapOf: SnapOf;
   onPick: (f: FoodSnapshot, grams?: number) => void;
@@ -124,7 +125,7 @@ function SearchPanel({ ownFoods, snapOf, onPick, onQuick }: {
   const db = useFoodDb();
   const recents = useApp((s) => s.recents);
   const favIds = useApp((s) => s.favourites);
-  const [q, setQ] = useState('');
+  const [q, setQ] = useState(initialQuery);
   const dq = useDeferredValue(q.trim());
 
   const results = useMemo(() => {
@@ -433,7 +434,7 @@ function PhotoPanel({ ownFoods, snapOf, onLog, date }: { ownFoods: FoodRecord[];
 // ── Screen ─────────────────────────────────────────────────────────────
 
 export default function AddScreen() {
-  const params = useLocalSearchParams<{ meal?: Meal; date?: string; mode?: Mode }>();
+  const params = useLocalSearchParams<{ meal?: Meal; date?: string; mode?: Mode; q?: string }>();
   const [meal, setMeal] = useState<Meal>(params.meal ?? mealForTime());
   const date = params.date ?? dateKey();
   const [mode, setMode] = useState<Mode>(params.mode ?? 'search');
@@ -509,7 +510,7 @@ export default function AddScreen() {
         </View>
 
         {mode === 'search' && (
-          <SearchPanel ownFoods={ownFoods} snapOf={snapOf} onPick={(food, grams) => setSelected({ food, grams })} onQuick={(f, g) => logOne(f, g)} />
+          <SearchPanel initialQuery={params.q} ownFoods={ownFoods} snapOf={snapOf} onPick={(food, grams) => setSelected({ food, grams })} onQuick={(f, g) => logOne(f, g)} />
         )}
         {mode === 'scan' && <ScanPanel onFound={(food) => setSelected({ food })} />}
         {mode === 'type' && (

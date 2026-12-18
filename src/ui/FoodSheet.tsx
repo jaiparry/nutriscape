@@ -107,7 +107,7 @@ export function FoodSheet({
       if (!(add > 0)) continue;
       const before = combinedAmount(dayTotals, n.id, t.combinedWith);
       if (t.max !== undefined && before + add > t.max && before <= t.max) warns.push(`Takes you over your ${n.name.toLowerCase()} limit (${formatAmount(t.max, n.unit)})`);
-      if ((t.kind === 'reach' || t.kind === 'range') && t.target && n.group !== 'macros' && n.group !== 'other') {
+      if ((t.kind === 'reach' || t.kind === 'range') && t.target && n.group !== 'macros' && n.group !== 'other' && n.id !== 'fat') {
         helps.push({ id: n.id, name: n.short ?? n.name, before, add, target: t.target, group: n.group, unit: n.unit });
       }
     }
