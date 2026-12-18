@@ -1,8 +1,176 @@
-import React from 'react';
-import { Text } from 'react-native';
-import { Screen } from '../../ui/kit.tsx';
-import { F } from '../../theme/theme.ts';
+import React, { useState } from 'react';
+import { Alert, Platform, Pressable, StyleSheet, Switch, Text, View } from 'react-native';
+import { router } from 'expo-router';
+import * as DocumentPicker from 'expo-document-picker';
+import { File, Paths } from 'expo-file-system';
+import * as Sharing from 'expo-sharing';
+import { ACTIVITY_LABEL, bmi, energyTarget } from '../../nutrition/targets.ts';
+import { dateKey } from '../../nutrition/totals.ts';
+import { isBackupFile, makeBackup, useApp } from '../../state/store.ts';
+import { C, F, S } from '../../theme/theme.ts';
+import { Icon } from '../../ui/icons.tsx';
+import { Button, Glass, Screen, SectionTitle } from '../../ui/kit.tsx';
 
-export default function Stub() {
-  return <Screen><Text style={F.title}>In progress</Text></Screen>;
+const GOAL = { lose: 'Lose fat', maintain: 'Maintain', gain: 'Build muscle' };
+const TRAINING = { none: 'No regular training', strength: 'Strength', endurance: 'Endurance', mixed: 'Mixed / sport' };
+const DIET = { omnivore: 'Eats everything', pescatarian: 'Pescatarian', vegetarian: 'Vegetarian', vegan: 'Vegan' };
+const SUN = { low: 'Rarely outdoors', some: 'Some daylight', lots: 'Lots of daylight' };
+
+export function confirmAction(title: string, message: string, ok: string, onOk: () => void) {
+  if (Platform.OS === 'web') {
+    if (window.confirm(`${title}\n\n${message}`)) onOk();
+    return;
+  }
+  Alert.alert(title, message, [{ text: 'Cancel', style: 'cancel' }, { text: ok, style: 'destructive', onPress: onOk }]);
 }
+
+function notify(title: string, message: string) {
+  if (Platform.OS === 'web') window.alert(`${title}\n\n${message}`);
+  else Alert.alert(title, message);
+}
+
+export default function You() {
+  const profile = useApp((s) => s.profile);
+  const supplements = useApp((s) => s.supplements);
+  const entriesCount = useApp((s) => s.entries.length);
+  const upsert = useApp((s) => s.upsertSupplement);
+  const importBackup = useApp((s) => s.importBackup);
+  const resetAll = useApp((s) => s.resetAll);
+  const [busy, setBusy] = useState(false);
+  if (!profile) return null;
+  const e = energyTarget(profile);
+
+  const exportData = async () => {
+    const json = JSON.stringify(makeBackup(), null, 2);
+    const filename = `nutriscape-backup-${dateKey()}.json`;
+    try {
+      if (Platform.OS === 'web') {
+        const blob = new Blob([json], { type: 'application/json' });
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = filename;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+        return;
+      }
+      const file = new File(Paths.cache, filename);
+      if (file.exists) file.delete();
+      file.create();
+      file.write(json);
+      await Sharing.shareAsync(file.uri, { mimeType: 'application/json', dialogTitle: 'Save your Nutriscape backup' });
+    } catch (err) {
+      notify('Export failed', String(err));
+    }
+  };
+
+  const importData = async () => {
+    try {
+      setBusy(true);
+      const res = await DocumentPicker.getDocumentAsync({ type: ['application/json', 'text/plain', '*/*'], copyToCacheDirectory: true });
+      if (res.canceled || !res.assets?.[0]) return;
+      const asset = res.assets[0];
+      const text = asset.file ? await asset.file.text() : await new File(asset.uri).text();
+      const data = JSON.parse(text);
+      if (!isBackupFile(data)) { notify('Not a Nutriscape backup', 'That file doesn’t look like a backup made by this app.'); return; }
+      confirmAction(
+        'Replace your data?',
+        `This backup has ${data.data.entries.length} logged foods from ${data.exportedAt.slice(0, 10)}. It will replace everything currently on this device (${entriesCount} foods).`,
+        'Replace',
+        () => importBackup(data),
+      );
+    } catch (err) {
+      notify('Couldn’t read that file', String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const rows: [string, string][] = [
+    ['Age', `${profile.age}`],
+    ['Height', `${Math.round(profile.heightCm)} cm`],
+    ['Weight', `${Math.round(profile.weightKg * 10) / 10} kg · BMI ${bmi(profile).toFixed(1)}`],
+    ['Activity', ACTIVITY_LABEL[profile.activity].title],
+    ['Training', profile.training === 'none' ? TRAINING.none : `${TRAINING[profile.training]}, ~${profile.trainingHoursPerWeek} h/week`],
+    ['Goal', GOAL[profile.goal]],
+    ['Diet', DIET[profile.diet]],
+    ['Daylight', SUN[profile.sun]],
+  ];
+  if (profile.smoker) rows.push(['Smoker', 'Yes']);
+  if (profile.lifeStage !== 'none') rows.push(['Life stage', profile.lifeStage === 'breastfeeding' ? 'Breastfeeding' : `Pregnant (trimester ${profile.lifeStage.slice(-1)})`]);
+
+  return (
+    <Screen>
+      <Text style={F.title}>{profile.name ? profile.name : 'You'}</Text>
+      <Text style={[F.small, { marginTop: 4 }]}>Your targets update instantly when anything here changes.</Text>
+
+      <Glass style={{ marginTop: S.lg }}>
+        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+          <View style={{ flexShrink: 1 }}>
+            <Text style={F.tiny}>Daily target</Text>
+            <Text style={[F.hero, F.num, { marginTop: 2 }]}>{e.target.toLocaleString('en-GB')}<Text style={{ fontSize: 16, color: C.textDim }}> kcal</Text></Text>
+            <Text style={F.small}>Maintenance ≈ {e.tdee.toLocaleString('en-GB')} · resting ≈ {e.bmr.toLocaleString('en-GB')}</Text>
+          </View>
+          <Button title="Edit" kind="ghost" small onPress={() => router.push('/onboarding?edit=1')} icon={<Icon name="edit" size={16} />} />
+        </View>
+        <View style={{ marginTop: S.md }}>
+          {rows.map(([k, v]) => (
+            <View key={k} style={styles.kv}>
+              <Text style={F.small}>{k}</Text>
+              <Text style={[F.body, { fontSize: 14, flexShrink: 1, textAlign: 'right' }]}>{v}</Text>
+            </View>
+          ))}
+        </View>
+      </Glass>
+
+      <SectionTitle right={<Pressable onPress={() => router.push('/supplement')} hitSlop={8}><Text style={{ color: C.aurora, fontWeight: '600' }}>+ Add</Text></Pressable>}>Supplements</SectionTitle>
+      <Glass padded={false}>
+        {supplements.length === 0 && (
+          <Pressable onPress={() => router.push('/supplement')} style={styles.row}>
+            <Icon name="pill" color={C.textDim} />
+            <Text style={[F.small, { flex: 1 }]}>Add the supplements you take so they count towards your totals and upper limits.</Text>
+          </Pressable>
+        )}
+        {supplements.map((s, i) => (
+          <View key={s.id} style={[styles.row, i > 0 && styles.border]}>
+            <Pressable style={{ flex: 1 }} onPress={() => router.push(`/supplement?id=${s.id}`)}>
+              <Text style={[F.body, { fontWeight: '600', opacity: s.active ? 1 : 0.5 }]}>{s.name}</Text>
+              <Text style={F.small}>{s.dosesPerDay} {s.dosesPerDay === 1 ? 'dose' : 'doses'} a day · {Object.keys(s.perDose).length} {Object.keys(s.perDose).length === 1 ? "nutrient" : "nutrients"}</Text>
+            </Pressable>
+            <Switch
+              value={s.active}
+              onValueChange={(active) => upsert({ ...s, active })}
+              trackColor={{ true: 'rgba(92,255,176,0.5)', false: 'rgba(160,200,255,0.15)' }}
+              thumbColor={s.active ? C.aurora : '#C9D6EE'}
+            />
+          </View>
+        ))}
+      </Glass>
+
+      <SectionTitle>Your data</SectionTitle>
+      <Glass>
+        <Text style={F.small}>Everything is stored only on this device. Export a backup file to keep it safe or to move it to another device (phone → laptop), then import it there.</Text>
+        <View style={{ flexDirection: 'row', gap: S.md, marginTop: S.md }}>
+          <Button title="Export backup" kind="ghost" small onPress={exportData} style={{ flex: 1 }} />
+          <Button title={busy ? 'Opening…' : 'Import backup'} kind="ghost" small onPress={importData} disabled={busy} style={{ flex: 1 }} />
+        </View>
+        <Button
+          title="Erase everything"
+          kind="danger"
+          small
+          onPress={() => confirmAction('Erase all data?', 'Your profile, logs and supplements will be deleted from this device. This cannot be undone.', 'Erase', () => { resetAll(); router.replace('/onboarding'); })}
+          style={{ marginTop: S.md }}
+        />
+      </Glass>
+
+      <Text style={[F.small, { fontSize: 12, marginTop: S.xl, textAlign: 'center', color: C.textFaint }]}>
+        Targets are based on UK Dietary Reference Values (COMA/SACN), EFSA, NHS and WHO guidance. Nutriscape is for general wellbeing, not medical advice. If you have a medical condition, check your targets with your GP or a dietitian.
+      </Text>
+    </Screen>
+  );
+}
+
+const styles = StyleSheet.create({
+  kv: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: 7, gap: S.lg, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: C.hairline },
+  row: { flexDirection: 'row', alignItems: 'center', gap: S.md, paddingHorizontal: S.lg, paddingVertical: 14 },
+  border: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: C.hairline },
+});

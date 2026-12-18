@@ -8,6 +8,7 @@ import {
   TextInputProps, TextStyle, View, ViewStyle,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useIsFocused } from 'expo-router';
 import * as Haptics from 'expo-haptics';
 import { useScrollY } from '../theme/AuroraBackground.tsx';
 import { C, F, R, S } from '../theme/theme.ts';
@@ -25,9 +26,13 @@ export function tap(kind: 'light' | 'select' | 'success' = 'light') {
 export function Screen({ children, contentStyle, bottomPad = 110, ...rest }: ScrollViewProps & { children: ReactNode; contentStyle?: StyleProp<ViewStyle>; bottomPad?: number }) {
   const scrollY = useScrollY();
   const insets = useSafeAreaInsets();
+  // Screens are transparent (so the aurora shows through), which means inactive
+  // tab screens would show through too. Hide them while keeping their state.
+  const focused = useIsFocused();
   return (
     <Animated.ScrollView
       {...rest}
+      style={[{ flex: 1 }, !focused && { display: 'none' }, rest.style]}
       onScroll={Animated.event([{ nativeEvent: { contentOffset: { y: scrollY } } }], { useNativeDriver: NATIVE })}
       scrollEventThrottle={16}
       showsVerticalScrollIndicator={false}
