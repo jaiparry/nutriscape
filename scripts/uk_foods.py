@@ -146,4 +146,18 @@ UK = [
     ('Hamburger', 170694, 'burger beefburger', [('Burger (110 g)', 110)]),
 ]
 
-LIQUID_WORDS = ('milk', 'juice', 'water', 'tea', 'coffee', 'espresso', 'cola', 'red bull', 'beer', 'wine', 'spirits')
+
+# Everyday combinations, computed from their parts so every nutrient carries through.
+# (name, search words, [(component: curated UK name or USDA fdc id, grams)], [(portion label, grams)])
+RECIPES = [
+    ('Flat white', 'coffee flat white', [('Espresso', 60), ('Whole milk', 120)], [('Regular (180 ml)', 180)]),
+    ('Latte', 'coffee latte caffe', [('Espresso', 30), ('Semi-skimmed milk', 270)], [('Regular (300 ml)', 300), ('Large (400 ml)', 400)]),
+    ('Oat latte', 'coffee latte oat milk', [('Espresso', 30), ('Oat milk', 270)], [('Regular (300 ml)', 300), ('Large (400 ml)', 400)]),
+    ('Cappuccino', 'coffee cappuccino', [('Espresso', 30), ('Semi-skimmed milk', 170)], [('Regular (200 ml)', 200), ('Large (300 ml)', 300)]),
+    ('Tea with milk', 'cup of tea brew builders milky', [('Tea, black (no milk)', 220), ('Semi-skimmed milk', 30)], [('Mug (250 ml)', 250)]),
+    ('Coffee with milk', 'white coffee instant filter americano', [('Coffee, black', 220), ('Semi-skimmed milk', 30)], [('Mug (250 ml)', 250)]),
+    ('Porridge made with semi-skimmed milk', 'oats oatmeal porridge milk', [('Porridge oats (dry)', 40), ('Semi-skimmed milk', 250)], [('Bowl (290 g)', 290)]),
+    ('Spaghetti bolognese', 'spag bol pasta mince bolognaise', [('Pasta, cooked', 230), ('Beef mince, cooked', 100), (171192, 120)], [('Plate (450 g)', 450)]),
+    ('Beans on toast', 'baked beans toast', [('Baked beans', 207), ('White bread', 72), ('Butter', 7)], [('Two slices (286 g)', 286)]),
+    ('Chips (chip shop style)', 'fries french fries', [(170118, 100)], [('Small portion (150 g)', 150), ('Large portion (250 g)', 250)]),
+]

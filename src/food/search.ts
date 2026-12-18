@@ -9,6 +9,8 @@ export interface Searchable {
   name: string;
   /** Extra words that should match (aliases, original USDA name). */
   words?: string;
+  /** Hand-picked synonyms; these rank like words in the name itself. */
+  aliases?: string;
   category: string;
   uk?: boolean;
   foundation?: boolean;
@@ -67,6 +69,8 @@ export const SYNONYMS: Record<string, string[]> = {
 const DEFAULT_PICK: Record<string, string> = {
   milk: 'semi-skimmed milk',
   bread: 'white bread',
+  pasta: 'pasta, cooked',
+  spaghetti: 'pasta, cooked',
   rice: 'white rice, cooked',
   tea: 'tea, black (no milk)',
   coffee: 'coffee, black',
@@ -109,6 +113,7 @@ function stem(t: string): string {
 interface Indexed<T> {
   item: T;
   head: string[]; // tokens of the first comma-separated part of the name
+  alias: Set<string>; // hand-written search words of curated foods count like name words
   all: string[];
   len: number;
   branded: boolean;
@@ -127,7 +132,8 @@ export class FoodIndex<T extends Searchable> {
       const all = Array.from(new Set([...tokenize(item.name), ...tokenize(item.words ?? ''), ...tokenize(item.category)].map(stem)));
       // Upper-case words in USDA names are brand names (e.g. "KELLOGG'S", "PIZZA HUT").
       const branded = /\b[A-Z]{3,}\b/.test(item.name.replace(/\b(NFS|USDA|UPC)\b/g, ''));
-      return { item, head, all, len: item.name.length, branded, penalty: PENALISE.test(item.name) ? 1 : 0 };
+      const alias = new Set(tokenize(item.aliases ?? '').map(stem));
+      return { item, head, alias, all, len: item.name.length, branded, penalty: PENALISE.test(item.name) ? 1 : 0 };
     });
   }
 
@@ -152,7 +158,7 @@ export class FoodIndex<T extends Searchable> {
             if (tok === a) best = Math.max(best, 3);
             else if (tok.startsWith(a) && a.length >= 2) best = Math.max(best, a.length >= 4 ? 2 : 1.2);
           }
-          if (it.head.includes(a)) best += 2;
+          if (it.head.includes(a) || it.alias.has(a)) best += 2;
           else if (it.head.some((h) => h.startsWith(a) && a.length >= 3)) best += 1;
           // The first query word matching the first word of the name is a strong signal.
           if (qi === 0 && it.head[0] && (it.head[0] === a || (a.length >= 3 && it.head[0].startsWith(a)))) best += 1.5;

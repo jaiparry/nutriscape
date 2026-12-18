@@ -34,7 +34,7 @@ from collections import defaultdict
 
 csv.field_size_limit(10**8)
 sys.path.insert(0, os.path.dirname(__file__))
-from uk_foods import UK, LIQUID_WORDS  # noqa: E402
+from uk_foods import UK, RECIPES  # noqa: E402
 
 # Nutriscape id -> list of (USDA nutrient id, multiplier to canonical unit), in priority order.
 MAP = {
@@ -332,6 +332,15 @@ def fill_gaps(foods):
     return filled
 
 
+DRINK_NOUN = re.compile(r'\b(milk|juice|water|tea|coffee|espresso|cola|red bull|beer|lager|wine|spirits|latte|cappuccino|flat white|smoothie)$')
+
+
+def is_liquid(name):
+    """A drink if its head noun (end of the first part, parentheses removed) is a drink word."""
+    head = re.sub(r'\(.*?\)', '', name).split(',')[0].strip().lower()
+    return bool(DRINK_NOUN.search(head)) and not head.startswith(('porridge', 'rice pudding'))
+
+
 def main():
     sr_dir, fd_dir = sys.argv[1], sys.argv[2]
     out = sys.argv[3] if len(sys.argv) > 3 else 'src/data/foods.json'
@@ -375,9 +384,33 @@ def main():
         if base is None:
             print(f'  !! UK food {name!r}: fdc {fdc} not found', file=sys.stderr)
             continue
-        liquid = any(w in name.lower() for w in LIQUID_WORDS)
+        liquid = is_liquid(name)
         uk_rows.append({**base, 'id': f'uk{fdc}', 'name': name, 'words': words, 'portions': portions + base['portions'][:2], 'uk': True, 'liquid': liquid, 'base': base['name']})
     print(f'{len(uk_rows)} curated UK foods')
+
+    uk_by_name = {r['name']: r for r in uk_rows}
+    for name, words, parts, portions in RECIPES:
+        comps = []
+        for ref, grams in parts:
+            base = uk_by_name.get(ref) if isinstance(ref, str) else (by_id.get(str(ref)) or by_name.get(all_by_id.get(str(ref), {}).get('name', '').lower()))
+            if base is None:
+                raise SystemExit(f'recipe {name!r}: component {ref!r} not found')
+            comps.append((base, grams))
+        total = sum(g for _, g in comps)
+        v, est = {}, set()
+        for k in MAP.keys() | {'omega3EPADHA', 'freeSugars'}:
+            have = [(b, g) for b, g in comps if k in b['v']]
+            if not have:
+                continue
+            v[k] = sum(b['v'][k] * g for b, g in have) / total
+            if len(have) < len(comps) or any(k in b['est'] for b, _ in have):
+                est.add(k)
+        slug = re.sub(r'[^a-z0-9]+', '-', name.lower()).strip('-')
+        desc = ' + '.join(f"{g:g} g {b['name'].lower()}" for b, g in comps)
+        uk_rows.append({'id': f'r-{slug}', 'name': name, 'cat': comps[0][0]['cat'], 'v': v, 'est': est, 'words': words,
+                        'portions': portions, 'uk': True, 'liquid': is_liquid(name),
+                        'base': f'Made from {desc}'})
+    print(f'{len(RECIPES)} combination foods')
 
     keys = [k for k in MAP.keys()] + ['omega3EPADHA', 'freeSugars']
     cats = sorted({f['cat'] for f in foods})

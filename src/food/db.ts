@@ -34,6 +34,7 @@ export function decode(raw: RawDb): FoodRecord[] {
       name,
       subtitle: base,
       words: [words, base].filter(Boolean).join(' '),
+      aliases: words,
       category,
       uk: (flags & 2) !== 0,
       foundation: (flags & 1) !== 0,
@@ -58,6 +59,7 @@ export function toSnapshot(f: FoodRecord): FoodSnapshot {
 }
 
 export interface FoodDb {
+  keys: string[];
   all: FoodRecord[];
   byId: Map<string, FoodRecord>;
   index: FoodIndex<FoodRecord>;
@@ -68,7 +70,7 @@ export function buildDb(raw: RawDb): FoodDb {
   const all = decode(raw);
   const byId = new Map(all.map((f) => [f.id, f]));
   const index = new FoodIndex(all);
-  return { all, byId, index, search: (q, limit) => index.search(q, limit) };
+  return { keys: raw.keys, all, byId, index, search: (q, limit) => index.search(q, limit) };
 }
 
 let dbPromise: Promise<FoodDb> | null = null;

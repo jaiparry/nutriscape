@@ -31,6 +31,11 @@ export interface FoodSnapshot {
   servings?: Serving[];
   /** Drinks are measured in ml; we treat 1 ml ≈ 1 g. */
   liquid?: boolean;
+  /** Product photo (barcode foods). */
+  image?: string;
+  barcode?: string;
+  /** Where estimated values came from, shown to the user. */
+  estimatedFrom?: string;
 }
 
 export interface LogEntry {
@@ -40,7 +45,8 @@ export interface LogEntry {
   food: FoodSnapshot;
   grams: number;
   createdAt: number;
-  photoUri?: string;
+  /** Reference to a meal photo saved on this device (see state/photos.ts). */
+  photo?: string;
 }
 
 export interface Supplement {

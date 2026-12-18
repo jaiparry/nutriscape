@@ -61,12 +61,21 @@ export const UNIT_GRAMS: Partial<Record<Unit, number>> = {
   g: 1, kg: 1000, ml: 1, l: 1000, oz: 28.35, lb: 453.6, pint: 568,
 };
 
+/** Dish names that contain "and"/"with" but are one food. */
+const COMPOUNDS = [
+  'salt and vinegar', 'cheese and onion', 'mac and cheese', 'macaroni and cheese', 'sweet and sour', 'fish and chips',
+  'bread and butter', 'ham and cheese', 'peanut butter and jelly', 'pb and j', 'beans on toast', 'surf and turf',
+  'strawberries and cream', 'bangers and mash', 'pie and mash', 'cookies and cream', 'chilli con carne', 'salt and pepper',
+];
+
 /** Split a sentence into food phrases. "with" and "and" separate foods. */
 export function splitPhrases(input: string): string[] {
-  return input
+  let text = input;
+  COMPOUNDS.forEach((c, i) => { text = text.replace(new RegExp(`\\b${c}\\b`, 'gi'), `§${i}§`); });
+  return text
     .replace(/\n/g, ',')
     .split(/,|;|\+|\band then\b|\bplus\b|\bwith\b|\band\b|&/i)
-    .map((s) => s.trim())
+    .map((s) => s.replace(/§(\d+)§/g, (_, i) => COMPOUNDS[+i]).trim())
     .filter(Boolean);
 }
 

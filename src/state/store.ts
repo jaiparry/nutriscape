@@ -3,11 +3,13 @@
  * Nothing leaves the device.
  */
 import { useEffect, useState } from 'react';
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 import type { Profile } from '../nutrition/targets.ts';
 import type { FoodSnapshot, LogEntry, Meal, Supplement } from '../nutrition/totals.ts';
+import { kv } from './storage.ts';
+import { compact, expand } from './compact.ts';
+import type { Compact } from './compact.ts';
 
 export interface AppState {
   profile: Profile | null;
@@ -22,7 +24,8 @@ export interface AppState {
 
   setProfile: (p: Profile) => void;
   addEntry: (e: Omit<LogEntry, 'id' | 'createdAt'>) => LogEntry;
-  updateEntry: (id: string, patch: Partial<Pick<LogEntry, 'grams' | 'meal' | 'date'>>) => void;
+  addEntries: (list: Omit<LogEntry, 'id' | 'createdAt'>[]) => void;
+  updateEntry: (id: string, patch: Partial<Pick<LogEntry, 'grams' | 'meal' | 'date' | 'photo'>>) => void;
   removeEntry: (id: string) => void;
   upsertSupplement: (s: Supplement) => void;
   removeSupplement: (id: string) => void;
@@ -59,12 +62,13 @@ export const useApp = create<AppState>()(
       setProfile: (profile) => set({ profile }),
       addEntry: (e) => {
         const entry: LogEntry = { ...e, id: uid(), createdAt: Date.now() };
-        const recents = [
-          { food: e.food, grams: e.grams, meal: e.meal },
-          ...get().recents.filter((r) => r.food.id !== e.food.id),
-        ].slice(0, 40);
-        set({ entries: [...get().entries, entry], recents });
+        set({ entries: [...get().entries, entry], recents: pushRecents(get().recents, [e]) });
         return entry;
+      },
+      addEntries: (list) => {
+        const now = Date.now();
+        const made = list.map((e, i) => ({ ...e, id: uid() + i, createdAt: now + i }));
+        set({ entries: [...get().entries, ...made], recents: pushRecents(get().recents, list) });
       },
       updateEntry: (id, patch) =>
         set({ entries: get().entries.map((e) => (e.id === id ? { ...e, ...patch } : e)) }),
@@ -90,11 +94,22 @@ export const useApp = create<AppState>()(
     }),
     {
       name: 'nutriscape-v1',
-      version: 1,
-      storage: createJSONStorage(() => AsyncStorage),
+      version: 2,
+      storage: createJSONStorage(() => kv),
+      // Each food's ~70 nutrient values are stored once, not once per log entry:
+      // years of logging then stay well under a megabyte.
+      partialize: (s) => compact(s) as unknown as AppState,
+      merge: (persisted, current) => ({ ...current, ...expand(persisted as Compact) }),
+      migrate: (old, version) => (version < 2 ? compact(old as AppState) : old) as unknown as AppState,
     },
   ),
 );
+
+function pushRecents(recents: AppState['recents'], added: Omit<LogEntry, 'id' | 'createdAt'>[]): AppState['recents'] {
+  let next = recents;
+  for (const e of added) next = [{ food: e.food, grams: e.grams, meal: e.meal }, ...next.filter((r) => r.food.id !== e.food.id)];
+  return next.slice(0, 40);
+}
 
 export function makeBackup(): BackupFile {
   const s = useApp.getState();
