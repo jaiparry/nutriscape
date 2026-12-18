@@ -1,10 +1,12 @@
 import React, { useMemo, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import { GROUPS, NUTRIENT_BY_ID, NUTRIENTS, NutrientGroup, formatAmount } from '../../nutrition/nutrients.ts';
 import { combinedAmount, dateKey, MEALS, mealEnergy, parseDateKey, shiftDate } from '../../nutrition/totals.ts';
 import { fillFraction } from '../../nutrition/targets.ts';
+import { usePhoto } from '../../state/photos.ts';
 import { useApp } from '../../state/store.ts';
+import { FoodVisual } from '../../ui/FoodSheet.tsx';
 import { useDay } from '../../state/useDay.ts';
 import { C, F, S, STATUS_COLOR } from '../../theme/theme.ts';
 import { EnergyRing } from '../../ui/EnergyRing.tsx';
@@ -27,6 +29,16 @@ function greeting(name?: string) {
 }
 
 const NONE: string[] = [];
+
+function MealPhoto({ refId, onPress }: { refId: string; onPress: () => void }) {
+  const uri = usePhoto(refId);
+  if (!uri) return <View style={styles.mealPhoto} />;
+  return (
+    <Pressable onPress={onPress} accessibilityLabel="Meal photo">
+      <Image source={{ uri }} style={styles.mealPhoto} resizeMode="cover" />
+    </Pressable>
+  );
+}
 const TODAY_ORDER: NutrientGroup[] = ['vitamins', 'minerals', 'fats', 'amino', 'other', 'trace'];
 const DEFAULT_OPEN: Record<string, boolean> = { vitamins: true, minerals: true, fats: false, amino: false, other: false, trace: false };
 
@@ -113,8 +125,18 @@ export default function Today() {
                   </Pressable>
                 </View>
               </View>
+              {(() => {
+                const photos = [...new Set(items.map((it) => it.photo).filter((p): p is string => !!p))];
+                if (!photos.length) return null;
+                return (
+                  <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: S.sm, paddingBottom: S.sm }}>
+                    {photos.map((p) => <MealPhoto key={p} refId={p} onPress={() => router.push(`/entry/${items.find((it) => it.photo === p)!.id}`)} />)}
+                  </ScrollView>
+                );
+              })()}
               {items.map((it) => (
                 <Pressable key={it.id} onPress={() => router.push(`/entry/${it.id}`)} style={({ pressed }) => [styles.item, pressed && { opacity: 0.6 }]}>
+                  <FoodVisual food={it.food} size={34} />
                   <View style={{ flex: 1 }}>
                     <Text style={styles.itemName} numberOfLines={1}>{it.food.name}</Text>
                     <Text style={F.small} numberOfLines={1}>{it.food.brand ? `${it.food.brand} · ` : ''}{Math.round(it.grams)} {it.food.liquid ? 'ml' : 'g'}</Text>
@@ -245,6 +267,7 @@ const styles = StyleSheet.create({
   mealHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 32 },
   addSmall: { width: 30, height: 30, borderRadius: 15, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(92,255,176,0.12)' },
   item: { flexDirection: 'row', alignItems: 'center', paddingVertical: 8, gap: S.md },
+  mealPhoto: { width: 220, height: 140, borderRadius: 16, backgroundColor: 'rgba(160,200,255,0.08)' },
   itemName: { color: C.text, fontSize: 15, fontWeight: '500' },
   supp: { flexDirection: 'row', alignItems: 'center', gap: S.md, paddingHorizontal: S.lg, paddingVertical: 14 },
   check: { width: 22, height: 22, borderRadius: 7, borderWidth: 2, borderColor: C.textFaint, alignItems: 'center', justifyContent: 'center' },

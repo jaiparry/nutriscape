@@ -5,7 +5,7 @@ import { C } from '../theme/theme.ts';
 
 export type IconName =
   | 'today' | 'trends' | 'plus' | 'learn' | 'you' | 'camera' | 'barcode' | 'search' | 'type'
-  | 'left' | 'right' | 'close' | 'star' | 'starFill' | 'trash' | 'check' | 'pill' | 'drop' | 'info' | 'edit' | 'down' | 'up' | 'flash';
+  | 'left' | 'right' | 'close' | 'star' | 'starFill' | 'trash' | 'check' | 'pill' | 'drop' | 'info' | 'edit' | 'down' | 'up' | 'flash' | 'minus' | 'image' | 'sparkle';
 
 export function Icon({ name, size = 22, color = C.text, strokeWidth = 1.8 }: { name: IconName; size?: number; color?: string; strokeWidth?: number }) {
   const p = { stroke: color, strokeWidth, fill: 'none', strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const };
@@ -33,6 +33,9 @@ export function Icon({ name, size = 22, color = C.text, strokeWidth = 1.8 }: { n
       case 'drop': return <Path d="M12 3.5s6 6.4 6 10.6a6 6 0 01-12 0C6 9.9 12 3.5 12 3.5z" {...p} />;
       case 'info': return <><Circle cx="12" cy="12" r="9" {...p} /><Path d="M12 11v5.5M12 7.6v.2" {...p} /></>;
       case 'edit': return <Path d="M4 20h4L19 9l-4-4L4 16v4z" {...p} />;
+      case 'minus': return <Path d="M5 12h14" {...p} />;
+      case 'image': return <><Rect x="3.5" y="5" width="17" height="14" rx="2.5" {...p} /><Circle cx="9" cy="10" r="1.6" {...p} /><Path d="M4 17l5-4.5 3.5 3 3-2.5 4.5 4" {...p} /></>;
+      case 'sparkle': return <Path d="M12 3.5l1.8 5.2 5.2 1.8-5.2 1.8L12 17.5l-1.8-5.2L5 10.5l5.2-1.8zM18.5 15.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z" {...p} />;
       case 'flash': return <Path d="M13 3L5 13.5h6L10 21l8-10.5h-6z" {...p} />;
     }
   })();

@@ -24,9 +24,10 @@ export interface AppState {
 
   setProfile: (p: Profile) => void;
   addEntry: (e: Omit<LogEntry, 'id' | 'createdAt'>) => LogEntry;
-  addEntries: (list: Omit<LogEntry, 'id' | 'createdAt'>[]) => void;
+  addEntries: (list: Omit<LogEntry, 'id' | 'createdAt'>[]) => LogEntry[];
   updateEntry: (id: string, patch: Partial<Pick<LogEntry, 'grams' | 'meal' | 'date' | 'photo'>>) => void;
   removeEntry: (id: string) => void;
+  removeEntries: (ids: string[]) => void;
   upsertSupplement: (s: Supplement) => void;
   removeSupplement: (id: string) => void;
   toggleSkipped: (date: string, supplementId: string) => void;
@@ -69,10 +70,12 @@ export const useApp = create<AppState>()(
         const now = Date.now();
         const made = list.map((e, i) => ({ ...e, id: uid() + i, createdAt: now + i }));
         set({ entries: [...get().entries, ...made], recents: pushRecents(get().recents, list) });
+        return made;
       },
       updateEntry: (id, patch) =>
         set({ entries: get().entries.map((e) => (e.id === id ? { ...e, ...patch } : e)) }),
       removeEntry: (id) => set({ entries: get().entries.filter((e) => e.id !== id) }),
+      removeEntries: (ids) => set({ entries: get().entries.filter((e) => !ids.includes(e.id)) }),
       upsertSupplement: (s) => {
         const list = get().supplements;
         set({ supplements: list.some((x) => x.id === s.id) ? list.map((x) => (x.id === s.id ? s : x)) : [...list, s] });

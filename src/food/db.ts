@@ -95,8 +95,11 @@ export function getDbSync(): FoodDb | null {
 
 /** Emoji shown for a food's category: a quick visual anchor in lists. */
 export function categoryEmoji(category = '', name = ''): string {
-  const n = name.toLowerCase();
-  if (/egg/.test(n) && /egg,|^egg|eggs/.test(n)) return '🥚';
+  // Judge by the food itself (the first part of the name), so "Peppers, banana" isn't a banana.
+  const n = name.toLowerCase().split(',')[0];
+  if (/\beggs?\b/.test(n)) return '🥚';
+  if (/butter\b/.test(n) && !/peanut|nut butter/.test(n)) return '🧈';
+  if (/peanut/.test(n)) return '🥜';
   if (/banana/.test(n)) return '🍌';
   if (/apple/.test(n)) return '🍎';
   if (/berr/.test(n)) return '🫐';
