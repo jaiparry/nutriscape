@@ -6,15 +6,17 @@ import React, { useDeferredValue, useEffect, useMemo, useRef, useState } from 'r
 import { ActivityIndicator, Animated, Image, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import * as ImagePicker from 'expo-image-picker';
+import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
+import { analysePhoto, describeError } from '../ai/gemini.ts';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { categoryEmoji, toSnapshot } from '../food/db.ts';
 import type { FoodRecord } from '../food/db.ts';
 import { lookupBarcode } from '../food/off.ts';
-import { defaultServing, resolveMeal, withFood } from '../food/resolve.ts';
+import { defaultServing, resolveMeal, resolveSeen, withFood } from '../food/resolve.ts';
 import type { Resolved } from '../food/resolve.ts';
 import { dateKey, MEALS, mealForTime, parseDateKey } from '../nutrition/totals.ts';
 import type { FoodSnapshot, LogEntry, Meal } from '../nutrition/totals.ts';
-import { savePhoto } from '../state/photos.ts';
+import { savePhoto } from '../state/photos';
 import { useApp } from '../state/store.ts';
 import { useDay } from '../state/useDay.ts';
 import { snapshotToRecord, useFoodDb } from '../state/useFoodDb.ts';
@@ -251,6 +253,94 @@ function ScanPanel({ onFound }: { onFound: (f: FoodSnapshot) => void }) {
 
 // ── Typed meal (also used under a photo) ───────────────────────────────
 
+/** A reviewable list of matched foods: swap matches, adjust amounts, remove, then log them all. */
+function ItemsReview({ items, setItems, snapOf, date, cta, onLog }: {
+  items: Resolved[];
+  setItems: (fn: (list: Resolved[]) => Resolved[]) => void;
+  snapOf: SnapOf;
+  date: string;
+  cta: string;
+  onLog: (items: Item[]) => void;
+}) {
+  const { totals, targets } = useDay(date);
+  const [editing, setEditing] = useState<number | null>(null);
+  const [swapping, setSwapping] = useState<number | null>(null);
+  const matched = items.filter((r) => r.food && r.grams > 0);
+  const total = matched.reduce((a, r) => a + kcalOf(snapOf(r.food!), r.grams), 0);
+  const update = (i: number, fn: (r: Resolved) => Resolved) => setItems((list) => list.map((x, j) => (j === i ? fn(x) : x)));
+  const remove = (i: number) => { setSwapping(null); setItems((list) => list.filter((_, j) => j !== i)); };
+
+  if (!items.length) return null;
+  return (
+    <View>
+      <Glass padded={false} style={{ marginTop: S.lg }}>
+        {items.map((r, i) => (
+          <View key={`${r.item.text}-${i}`}>
+            {i > 0 && <View style={styles.sep} />}
+            <View style={styles.row}>
+              <Text style={styles.emoji}>{r.food ? categoryEmoji(r.food.category, r.food.name) : '❓'}</Text>
+              {r.food ? (
+                <Pressable style={{ flex: 1 }} onPress={() => setEditing(i)} accessibilityHint="Adjust the amount">
+                  <Text style={[F.small, { color: C.textFaint }]} numberOfLines={2}>{r.note ?? `“${r.item.text}”`}</Text>
+                  <Text style={[F.body, { fontWeight: '500' }]} numberOfLines={2}>{r.food.name}</Text>
+                  <Text style={F.small}>{r.amountLabel}{/^\d+ (g|ml)\b/.test(r.amountLabel) ? '' : ` · ${r.grams} ${unitOf(r.food)}`} · {kcalOf(snapOf(r.food), r.grams)} kcal</Text>
+                  {r.guessed && <View style={{ marginTop: 4, alignSelf: 'flex-start' }}><Pill text="CHECK THE AMOUNT · TAP TO ADJUST" color={C.below} bg="rgba(255,197,110,0.12)" /></View>}
+                </Pressable>
+              ) : (
+                <View style={{ flex: 1 }}>
+                  <Text style={F.body}>Couldn’t find “{r.item.food}”</Text>
+                  <Text style={F.small}>Try another word for it.</Text>
+                </View>
+              )}
+              <View style={{ gap: 12, alignItems: 'center' }}>
+                {r.options.length > 1 && (
+                  <Pressable hitSlop={8} onPress={() => setSwapping(swapping === i ? null : i)} accessibilityLabel="Other matches">
+                    <Icon name={swapping === i ? 'up' : 'down'} size={20} color={C.textDim} />
+                  </Pressable>
+                )}
+                <Pressable hitSlop={8} onPress={() => remove(i)} accessibilityLabel="Remove"><Icon name="close" size={18} color={C.textFaint} /></Pressable>
+              </View>
+            </View>
+            {swapping === i && r.food && (
+              <View style={styles.swaps}>
+                <Text style={[F.tiny, { width: '100%' }]}>Did you mean</Text>
+                {r.options.filter((o) => o.id !== r.food!.id).map((o) => (
+                  <Chip key={o.id} label={o.name.length > 44 ? `${o.name.slice(0, 42)}…` : o.name} onPress={() => { update(i, (x) => ({ ...withFood(x, o), grams: x.item.grams ?? withFood(x, o).grams, amountLabel: x.item.grams ? x.amountLabel : withFood(x, o).amountLabel })); setSwapping(null); }} />
+                ))}
+              </View>
+            )}
+          </View>
+        ))}
+      </Glass>
+
+      {matched.length > 0 && (
+        <Button
+          title={`${cta} ${matched.length} item${matched.length > 1 ? 's' : ''} · ${total} kcal`}
+          onPress={() => onLog(matched.map((r) => ({ food: snapOf(r.food!), grams: r.grams })))}
+          style={{ marginTop: S.lg }}
+        />
+      )}
+
+      <Sheet visible={editing !== null} onClose={() => setEditing(null)}>
+        {editing !== null && items[editing]?.food ? (
+          <FoodSheet
+            food={snapOf(items[editing].food!)}
+            grams={items[editing].grams}
+            meal="snacks"
+            dayTotals={totals.total}
+            targets={targets}
+            confirmLabel="Update"
+            onConfirm={(g) => {
+              update(editing, (x) => ({ ...x, grams: Math.round(g), amountLabel: `${Math.round(g)} ${unitOf(x.food!)}`, guessed: false }));
+              setEditing(null);
+            }}
+          />
+        ) : null}
+      </Sheet>
+    </View>
+  );
+}
+
 function TypedMeal({ ownFoods, snapOf, onLog, placeholder, cta, date }: {
   ownFoods: FoodRecord[];
   snapOf: SnapOf;
@@ -260,25 +350,17 @@ function TypedMeal({ ownFoods, snapOf, onLog, placeholder, cta, date }: {
   date: string;
 }) {
   const db = useFoodDb();
-  const { totals, targets } = useDay(date);
   const [text, setText] = useState('');
   const [items, setItems] = useState<Resolved[] | null>(null);
   const [resolvedFor, setResolvedFor] = useState('');
-  const [editing, setEditing] = useState<number | null>(null);
-  const [swapping, setSwapping] = useState<number | null>(null);
 
   const work = () => {
     if (!db || !text.trim()) return;
     tap();
     setItems(resolveMeal(text, db, ownFoods));
     setResolvedFor(text);
-    setSwapping(null);
   };
   const fresh = !!items && text === resolvedFor;
-  const matched = (items ?? []).filter((r) => r.food && r.grams > 0);
-  const total = matched.reduce((a, r) => a + kcalOf(snapOf(r.food!), r.grams), 0);
-  const update = (i: number, fn: (r: Resolved) => Resolved) => setItems((list) => list && list.map((x, j) => (j === i ? fn(x) : x)));
-  const remove = (i: number) => setItems((list) => list && list.filter((_, j) => j !== i));
 
   return (
     <View>
@@ -302,82 +384,65 @@ function TypedMeal({ ownFoods, snapOf, onLog, placeholder, cta, date }: {
         style={{ marginTop: S.md }}
         icon={<Icon name={fresh ? 'check' : 'sparkle'} size={18} color={fresh ? C.aurora : '#04231A'} />}
       />
-
-      {items && items.length > 0 && (
-        <Glass padded={false} style={{ marginTop: S.lg }}>
-          {items.map((r, i) => (
-            <View key={`${r.item.text}-${i}`}>
-              {i > 0 && <View style={styles.sep} />}
-              <View style={styles.row}>
-                <Text style={styles.emoji}>{r.food ? categoryEmoji(r.food.category, r.food.name) : '❓'}</Text>
-                {r.food ? (
-                  <Pressable style={{ flex: 1 }} onPress={() => setEditing(i)} accessibilityHint="Adjust the amount">
-                    <Text style={[F.small, { color: C.textFaint }]} numberOfLines={1}>“{r.item.text}”</Text>
-                    <Text style={[F.body, { fontWeight: '500' }]} numberOfLines={2}>{r.food.name}</Text>
-                    <Text style={F.small}>{r.amountLabel} · {r.grams} {unitOf(r.food)} · {kcalOf(snapOf(r.food), r.grams)} kcal</Text>
-                    {r.guessed && <View style={{ marginTop: 4, alignSelf: 'flex-start' }}><Pill text="AMOUNT GUESSED · TAP TO ADJUST" color={C.below} bg="rgba(255,197,110,0.12)" /></View>}
-                  </Pressable>
-                ) : (
-                  <View style={{ flex: 1 }}>
-                    <Text style={F.body}>Couldn’t find “{r.item.food}”</Text>
-                    <Text style={F.small}>Try another word for it, then Work it out again.</Text>
-                  </View>
-                )}
-                <View style={{ gap: 12, alignItems: 'center' }}>
-                  {r.options.length > 1 && (
-                    <Pressable hitSlop={8} onPress={() => setSwapping(swapping === i ? null : i)} accessibilityLabel="Other matches">
-                      <Icon name={swapping === i ? 'up' : 'down'} size={20} color={C.textDim} />
-                    </Pressable>
-                  )}
-                  <Pressable hitSlop={8} onPress={() => remove(i)} accessibilityLabel="Remove"><Icon name="close" size={18} color={C.textFaint} /></Pressable>
-                </View>
-              </View>
-              {swapping === i && r.food && (
-                <View style={styles.swaps}>
-                  <Text style={[F.tiny, { width: '100%' }]}>Did you mean</Text>
-                  {r.options.filter((o) => o.id !== r.food!.id).map((o) => (
-                    <Chip key={o.id} label={o.name.length > 44 ? `${o.name.slice(0, 42)}…` : o.name} onPress={() => { update(i, (x) => withFood(x, o)); setSwapping(null); }} />
-                  ))}
-                </View>
-              )}
-            </View>
-          ))}
-        </Glass>
-      )}
-
-      {matched.length > 0 && (
-        <Button
-          title={`${cta} ${matched.length} item${matched.length > 1 ? 's' : ''} · ${total} kcal`}
-          onPress={() => { onLog(matched.map((r) => ({ food: snapOf(r.food!), grams: r.grams }))); setItems(null); setText(''); setResolvedFor(''); }}
-          style={{ marginTop: S.lg }}
+      {items && (
+        <ItemsReview
+          items={items}
+          setItems={(fn) => setItems((l) => fn(l ?? []))}
+          snapOf={snapOf}
+          date={date}
+          cta={cta}
+          onLog={(list) => { onLog(list); setItems(null); setText(''); setResolvedFor(''); }}
         />
       )}
-
-      <Sheet visible={editing !== null} onClose={() => setEditing(null)}>
-        {editing !== null && items?.[editing]?.food ? (
-          <FoodSheet
-            food={snapOf(items[editing].food!)}
-            grams={items[editing].grams}
-            meal="snacks"
-            dayTotals={totals.total}
-            targets={targets}
-            confirmLabel="Update"
-            onConfirm={(g) => {
-              update(editing, (x) => ({ ...x, grams: Math.round(g), amountLabel: `${Math.round(g)} ${unitOf(x.food!)}`, guessed: false }));
-              setEditing(null);
-            }}
-          />
-        ) : null}
-      </Sheet>
     </View>
   );
 }
 
 // ── Photo ──────────────────────────────────────────────────────────────
 
+/** Shrink the photo before sending: faster upload, and plenty of detail for recognition. */
+async function photoForAi(uri: string): Promise<string> {
+  const img = await ImageManipulator.manipulate(uri).resize({ width: 1024 }).renderAsync();
+  const out = await img.saveAsync({ compress: 0.8, format: SaveFormat.JPEG, base64: true });
+  if (!out.base64) throw new Error('Could not read the photo');
+  return out.base64.replace(/^data:image\/\w+;base64,/, '');
+}
+
 function PhotoPanel({ ownFoods, snapOf, onLog, date }: { ownFoods: FoodRecord[]; snapOf: SnapOf; onLog: (items: Item[], photo?: string) => void; date: string }) {
+  const db = useFoodDb();
+  const key = useApp((s) => s.geminiKey);
   const [uri, setUri] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [dish, setDish] = useState<string | null>(null);
+  const [aiNote, setAiNote] = useState<string | null>(null);
+  const [items, setItems] = useState<Resolved[] | null>(null);
+  const [hint, setHint] = useState('');
+  const [typing, setTyping] = useState(false);
+  const run = useRef(0);
+
+  const reset = () => { run.current++; setUri(null); setItems(null); setDish(null); setAiNote(null); setError(null); setHint(''); setTyping(false); setBusy(false); };
+
+  const analyse = async (photo: string, note?: string) => {
+    if (!key || !db) return;
+    const id = ++run.current;
+    setBusy(true);
+    setError(null);
+    try {
+      const a = await analysePhoto(key, await photoForAi(photo), note);
+      if (id !== run.current) return;
+      setDish(a.dish);
+      setAiNote(a.note ?? null);
+      setItems(a.items.map((it) => resolveSeen(it, db, ownFoods)));
+      tap('success');
+    } catch (e) {
+      if (id !== run.current) return;
+      setError(describeError(e));
+      setTyping(true);
+    } finally {
+      if (id === run.current) setBusy(false);
+    }
+  };
 
   const pick = async (camera: boolean) => {
     setError(null);
@@ -387,46 +452,103 @@ function PhotoPanel({ ownFoods, snapOf, onLog, date }: { ownFoods: FoodRecord[];
       if (!p.granted) return setError('Camera access is off for Nutriscape. Turn it on in Settings, or choose from your library.');
     }
     const r = camera ? await ImagePicker.launchCameraAsync(opts) : await ImagePicker.launchImageLibraryAsync(opts);
-    if (!r.canceled && r.assets[0]) setUri(r.assets[0].uri);
+    if (r.canceled || !r.assets[0]) return;
+    reset();
+    setUri(r.assets[0].uri);
+    if (key) analyse(r.assets[0].uri);
+    else setTyping(true);
   };
 
-  const log = async (items: Item[]) => {
+  const log = async (list: Item[]) => {
     let ref: string | undefined;
     if (uri) {
-      try { ref = await savePhoto(uri); } catch { setError('The photo couldn’t be saved, but your food was logged.'); }
+      try { ref = await savePhoto(uri); } catch (e) { console.warn('Photo not saved', e); /* the food matters more than the picture */ }
     }
-    onLog(items, ref);
-    setUri(null);
+    onLog(list, ref);
+    reset();
   };
+
+  if (!uri) {
+    return (
+      <View>
+        <View style={{ flexDirection: 'row', gap: S.md }}>
+          <Pressable style={styles.photoBtn} onPress={() => pick(true)}>
+            <Icon name="camera" size={30} color={C.aurora} />
+            <Text style={[F.heading, { marginTop: S.sm }]}>Take photo</Text>
+          </Pressable>
+          <Pressable style={styles.photoBtn} onPress={() => pick(false)}>
+            <Icon name="image" size={30} color={C.auroraTeal} />
+            <Text style={[F.heading, { marginTop: S.sm }]}>From library</Text>
+          </Pressable>
+        </View>
+        {key ? (
+          <Glass style={{ marginTop: S.lg }}>
+            <Text style={F.body}>Snap your plate and Gemini spots each food and estimates how much there is. Every nutrient then comes from the food database, and you can check and adjust everything before it’s logged.</Text>
+            <Text style={[F.small, { marginTop: S.sm }]}>Tip: shoot from above with the whole plate in view. Cutlery or a hand in shot helps it judge size.</Text>
+          </Glass>
+        ) : (
+          <Glass style={{ marginTop: S.lg }}>
+            <Text style={F.heading}>Turn on photo recognition</Text>
+            <Text style={[F.body, { marginTop: S.xs }]}>It uses Google Gemini’s free tier. You need a free key from Google, which takes about a minute. Until then you can describe the photo in words.</Text>
+            <Button title="Set it up" onPress={() => router.push('/gemini')} style={{ marginTop: S.md }} icon={<Icon name="sparkle" size={18} color="#04231A" />} />
+          </Glass>
+        )}
+        {error && <Text style={[F.small, { color: C.below, marginTop: S.md }]}>{error}</Text>}
+      </View>
+    );
+  }
 
   return (
     <View>
-      {uri ? (
-        <View>
-          <Image source={{ uri }} style={styles.photo} resizeMode="cover" />
-          <Pressable onPress={() => setUri(null)} style={styles.photoClose} accessibilityLabel="Remove photo"><Icon name="close" size={18} /></Pressable>
-          <Text style={[F.heading, { marginTop: S.lg, marginBottom: S.sm }]}>What’s on the plate?</Text>
-          <TypedMeal ownFoods={ownFoods} snapOf={snapOf} date={date} onLog={log} placeholder="e.g. chicken breast, rice and broccoli" cta="Log" />
-        </View>
-      ) : (
-        <View>
-          <View style={{ flexDirection: 'row', gap: S.md }}>
-            <Pressable style={styles.photoBtn} onPress={() => pick(true)}>
-              <Icon name="camera" size={30} color={C.aurora} />
-              <Text style={[F.heading, { marginTop: S.sm }]}>Take photo</Text>
-            </Pressable>
-            <Pressable style={styles.photoBtn} onPress={() => pick(false)}>
-              <Icon name="image" size={30} color={C.auroraTeal} />
-              <Text style={[F.heading, { marginTop: S.sm }]}>From library</Text>
-            </Pressable>
+      <View>
+        <Image source={{ uri }} style={styles.photo} resizeMode="cover" />
+        {busy && (
+          <View style={styles.photoBusy}>
+            <ActivityIndicator color={C.aurora} size="large" />
+            <Text style={[F.heading, { marginTop: S.sm }]}>Looking at your meal…</Text>
           </View>
-          <Glass style={{ marginTop: S.lg }}>
-            <Text style={F.body}>Your photo sits above the meal in your diary. Say what’s in it in a few words and Nutriscape works out the rest.</Text>
-            <Text style={[F.small, { marginTop: S.sm }]}>Recognising food from the photo alone (free, on your phone, no account) is the next feature on the way.</Text>
-          </Glass>
+        )}
+        <Pressable onPress={reset} style={styles.photoClose} accessibilityLabel="Remove photo"><Icon name="close" size={18} /></Pressable>
+      </View>
+
+      {dish && !busy && (
+        <View style={{ marginTop: S.lg }}>
+          <Text style={F.tiny}>Gemini sees</Text>
+          <Text style={[F.title, { marginTop: 2 }]}>{dish}</Text>
+          {aiNote && <Text style={[F.small, { marginTop: 4 }]}>{aiNote}</Text>}
         </View>
       )}
+
+      {items && !busy && (
+        <>
+          <ItemsReview items={items} setItems={(fn) => setItems((l) => fn(l ?? []))} snapOf={snapOf} date={date} cta="Log" onLog={log} />
+          <View style={{ flexDirection: 'row', gap: S.sm, alignItems: 'center', marginTop: S.lg }}>
+            <View style={[styles.searchBox, { flex: 1 }]}>
+              <TextInput
+                value={hint}
+                onChangeText={setHint}
+                placeholder="Not quite right? Add a detail, e.g. “large portion, fried in oil”"
+                placeholderTextColor={C.textFaint}
+                selectionColor={C.aurora}
+                style={[styles.searchInput, { fontSize: 15 }]}
+                onSubmitEditing={() => hint.trim() && analyse(uri, hint)}
+                returnKeyType="send"
+              />
+            </View>
+            <Button title="Retry" small kind="ghost" disabled={!hint.trim()} onPress={() => analyse(uri, hint)} style={{ height: 50 }} />
+          </View>
+          {!typing && <Button title="Describe it myself instead" kind="quiet" small onPress={() => setTyping(true)} style={{ marginTop: S.sm }} />}
+        </>
+      )}
+
       {error && <Text style={[F.small, { color: C.below, marginTop: S.md }]}>{error}</Text>}
+
+      {typing && !busy && (
+        <View style={{ marginTop: S.lg }}>
+          <Text style={[F.heading, { marginBottom: S.sm }]}>What’s on the plate?</Text>
+          <TypedMeal ownFoods={ownFoods} snapOf={snapOf} date={date} onLog={log} placeholder="e.g. chicken breast, rice and broccoli" cta="Log" />
+        </View>
+      )}
     </View>
   );
 }
@@ -563,6 +685,7 @@ const styles = StyleSheet.create({
   listTitle: { marginTop: S.lg, marginBottom: S.sm, marginLeft: S.xs },
   toast: { position: 'absolute', left: S.lg, right: S.lg, top: 12, maxWidth: 640, alignSelf: 'center', flexDirection: 'row', alignItems: 'center', gap: S.md, padding: S.md, paddingHorizontal: S.lg, borderRadius: R.md, backgroundColor: '#13224A', borderWidth: 1, borderColor: 'rgba(92,255,176,0.35)' },
   photo: { width: '100%', height: 240, borderRadius: R.lg },
+  photoBusy: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, borderRadius: R.lg, backgroundColor: 'rgba(3,6,15,0.6)', alignItems: 'center', justifyContent: 'center' },
   photoClose: { position: 'absolute', top: 10, right: 10, width: 34, height: 34, borderRadius: 17, backgroundColor: 'rgba(0,0,0,0.5)', alignItems: 'center', justifyContent: 'center' },
   photoBtn: { flex: 1, alignItems: 'center', paddingVertical: S.xl, borderRadius: R.lg, backgroundColor: 'rgba(14,24,48,0.62)', borderWidth: 1, borderColor: C.glassBorder },
 });

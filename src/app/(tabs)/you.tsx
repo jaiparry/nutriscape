@@ -31,6 +31,7 @@ function notify(title: string, message: string) {
 
 export default function You() {
   const profile = useApp((s) => s.profile);
+  const geminiKey = useApp((s) => s.geminiKey);
   const supplements = useApp((s) => s.supplements);
   const entriesCount = useApp((s) => s.entries.length);
   const upsert = useApp((s) => s.upsertSupplement);
@@ -145,6 +146,18 @@ export default function You() {
           </View>
         ))}
       </Glass>
+
+      <SectionTitle>Photo recognition</SectionTitle>
+      <Pressable onPress={() => router.push('/gemini')}>
+        <Glass style={{ flexDirection: 'row', alignItems: 'center', gap: S.md }}>
+          <Icon name="camera" color={geminiKey ? C.aurora : C.textDim} />
+          <View style={{ flex: 1 }}>
+            <Text style={F.heading}>Google Gemini</Text>
+            <Text style={F.small}>{geminiKey ? 'On · free key saved on this device' : 'Off · set up a free key to recognise food in photos'}</Text>
+          </View>
+          <Icon name="right" size={18} color={C.textDim} />
+        </Glass>
+      </Pressable>
 
       <SectionTitle>Your data</SectionTitle>
       <Glass>

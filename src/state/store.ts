@@ -7,7 +7,7 @@ import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 import type { Profile } from '../nutrition/targets.ts';
 import type { FoodSnapshot, LogEntry, Meal, Supplement } from '../nutrition/totals.ts';
-import { kv } from './storage.ts';
+import { kv } from './storage';
 import { compact, expand } from './compact.ts';
 import type { Compact } from './compact.ts';
 
@@ -21,6 +21,8 @@ export interface AppState {
   /** Most recently logged foods, newest first, for one-tap re-logging. */
   recents: { food: FoodSnapshot; grams: number; meal: Meal }[];
   customFoods: FoodSnapshot[];
+  /** Google Gemini API key for photo recognition. Stays on this device; never in backups. */
+  geminiKey: string;
 
   setProfile: (p: Profile) => void;
   addEntry: (e: Omit<LogEntry, 'id' | 'createdAt'>) => LogEntry;
@@ -35,6 +37,7 @@ export interface AppState {
   saveCustomFood: (f: FoodSnapshot) => void;
   importBackup: (data: BackupFile) => void;
   resetAll: () => void;
+  setGeminiKey: (k: string) => void;
 }
 
 export interface BackupFile {
@@ -54,6 +57,7 @@ const initial = {
   favourites: [],
   recents: [],
   customFoods: [],
+  geminiKey: '',
 };
 
 export const useApp = create<AppState>()(
@@ -92,8 +96,9 @@ export const useApp = create<AppState>()(
       },
       saveCustomFood: (food) =>
         set({ customFoods: [food, ...get().customFoods.filter((f) => f.id !== food.id)] }),
-      importBackup: (b) => set({ ...initial, ...b.data }),
+      importBackup: (b) => set({ ...initial, ...b.data, geminiKey: get().geminiKey }),
       resetAll: () => set({ ...initial }),
+      setGeminiKey: (geminiKey) => set({ geminiKey: geminiKey.trim() }),
     }),
     {
       name: 'nutriscape-v1',
@@ -101,7 +106,7 @@ export const useApp = create<AppState>()(
       storage: createJSONStorage(() => kv),
       // Each food's ~70 nutrient values are stored once, not once per log entry:
       // years of logging then stay well under a megabyte.
-      partialize: (s) => compact(s) as unknown as AppState,
+      partialize: (s) => ({ ...compact(s), geminiKey: s.geminiKey }) as unknown as AppState,
       merge: (persisted, current) => ({ ...current, ...expand(persisted as Compact) }),
       migrate: (old, version) => (version < 2 ? compact(old as AppState) : old) as unknown as AppState,
     },

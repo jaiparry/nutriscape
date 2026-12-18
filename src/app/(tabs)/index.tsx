@@ -4,7 +4,7 @@ import { router } from 'expo-router';
 import { GROUPS, NUTRIENT_BY_ID, NUTRIENTS, NutrientGroup, formatAmount } from '../../nutrition/nutrients.ts';
 import { combinedAmount, dateKey, MEALS, mealEnergy, parseDateKey, shiftDate } from '../../nutrition/totals.ts';
 import { fillFraction } from '../../nutrition/targets.ts';
-import { usePhoto } from '../../state/photos.ts';
+import { usePhoto } from '../../state/photos';
 import { useApp } from '../../state/store.ts';
 import { FoodVisual } from '../../ui/FoodSheet.tsx';
 import { useDay } from '../../state/useDay.ts';

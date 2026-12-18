@@ -17,6 +17,8 @@ export interface Resolved {
   options: FoodRecord[];
   /** True when we had to guess the amount (no unit or matching portion). */
   guessed: boolean;
+  /** Extra context shown under the item (e.g. from photo recognition). */
+  note?: string;
 }
 
 /** Words that, in a portion label, mean the same as a typed unit. */
@@ -76,4 +78,62 @@ export function withFood(r: Resolved, food: FoodRecord): Resolved {
 
 export function resolveMeal(text: string, db: FoodDb, extra: FoodRecord[] = []): Resolved[] {
   return parseMeal(text).map((i) => resolveItem(i, db, extra));
+}
+
+/** What photo recognition reports for one item (see ai/gemini.ts). */
+export interface SeenItem {
+  name: string;
+  search: string;
+  grams: number;
+  liquid: boolean;
+  confidence: number;
+  kcal: number;
+  protein: number;
+  carbs: number;
+  fat: number;
+}
+
+/** A stand-in food built from the AI's own estimate, for things the database doesn't have. */
+function estimatedFood(it: SeenItem): FoodRecord {
+  const per = (v: number) => +((v / Math.max(1, it.grams)) * 100).toFixed(2);
+  return {
+    id: `ai:${it.search.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`,
+    name: it.name,
+    category: 'My foods',
+    per100: { energy: per(it.kcal), protein: per(it.protein), carbs: per(it.carbs), fat: per(it.fat) },
+    estimated: ['energy', 'protein', 'carbs', 'fat'],
+    servings: [],
+    liquid: it.liquid,
+  };
+}
+
+/**
+ * Match a recognised item to the database. The AI's calorie estimate is used as a
+ * sanity check: a match that disagrees wildly (e.g. "rice" → dry rice) is skipped
+ * in favour of a closer one.
+ */
+export function resolveSeen(it: SeenItem, db: FoodDb, extra: FoodRecord[] = []): Resolved {
+  const item: ParsedItem = { text: it.name, food: it.search, quantity: 1, grams: it.grams };
+  const seen = new Set<string>();
+  const options = [...db.search(it.search, 6), ...db.search(it.name, 4)].filter((f) => !seen.has(f.id) && !!seen.add(f.id));
+  const own = extra.filter((f) => f.name.toLowerCase().includes(it.name.toLowerCase()));
+  const all = [...own, ...options];
+  const kcalAt = (f: FoodRecord) => ((f.per100.energy ?? 0) * it.grams) / 100;
+  const plausible = (f: FoodRecord) => {
+    if (it.kcal < 30) return true;
+    const r = kcalAt(f) / it.kcal;
+    return r > 0.45 && r < 2.2;
+  };
+  const sure = it.confidence >= 0.6 ? '' : ' · not sure, check this';
+  const food = all.find(plausible);
+  if (food) {
+    return { item, food, grams: it.grams, amountLabel: `${it.grams} ${it.liquid ? 'ml' : 'g'} (estimated from photo)`, options: all.slice(0, 6), guessed: it.confidence < 0.6, note: `Seen as “${it.name}”${sure}` };
+  }
+  // Nothing in the database fits: keep the AI's own estimate (macros only), clearly labelled.
+  const est = estimatedFood(it);
+  return {
+    item, food: est, grams: it.grams, amountLabel: `${it.grams} ${it.liquid ? 'ml' : 'g'} (estimated from photo)`,
+    options: [est, ...all].slice(0, 6), guessed: true,
+    note: `No close match in the food database, so only Gemini’s calorie and macro estimate is used${all.length ? '. Tap ▾ for similar foods' : ''}`,
+  };
 }

@@ -4,7 +4,7 @@ import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { MEALS } from '../../nutrition/totals.ts';
 import type { Meal } from '../../nutrition/totals.ts';
-import { deletePhoto, usePhoto } from '../../state/photos.ts';
+import { deletePhoto, usePhoto } from '../../state/photos';
 import { useApp } from '../../state/store.ts';
 import { useDay } from '../../state/useDay.ts';
 import { C, F, R, S } from '../../theme/theme.ts';
