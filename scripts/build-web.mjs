@@ -55,7 +55,13 @@ const SHELL = '${base}/';
 const PRECACHE = ${JSON.stringify(urls)};
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(PRECACHE)).then(() => self.skipWaiting()));
+  // cache: 'reload' skips the browser's HTTP cache, so an old index.html can never
+  // be saved alongside this version's files.
+  e.waitUntil(
+    caches.open(CACHE)
+      .then((c) => c.addAll(PRECACHE.map((u) => new Request(u, { cache: 'reload' }))))
+      .then(() => self.skipWaiting()),
+  );
 });
 
 self.addEventListener('activate', (e) => {
@@ -82,14 +88,14 @@ self.addEventListener('fetch', (e) => {
           if (res.ok) caches.open(CACHE).then((c) => c.put(SHELL, copy));
           return res;
         })
-        .catch(() => caches.match(SHELL)),
+        .catch(() => caches.match(SHELL, { ignoreSearch: true })),
     );
     return;
   }
 
   // Built files have content hashes in their names, so cache-first is safe.
   e.respondWith(
-    caches.match(req).then((hit) => hit || fetch(req).then((res) => {
+    caches.match(req, { ignoreSearch: true }).then((hit) => hit || fetch(req).then((res) => {
       if (res.ok) {
         const copy = res.clone();
         caches.open(CACHE).then((c) => c.put(req, copy));

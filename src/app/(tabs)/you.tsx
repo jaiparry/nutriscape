@@ -7,6 +7,7 @@ import * as Sharing from 'expo-sharing';
 import { ACTIVITY_LABEL, bmi, energyTarget } from '../../nutrition/targets.ts';
 import { dateKey } from '../../nutrition/totals.ts';
 import { isBackupFile, makeBackup, useApp } from '../../state/store.ts';
+import { useOfflineStatus } from '../../state/offline';
 import { C, F, S } from '../../theme/theme.ts';
 import { Icon } from '../../ui/icons.tsx';
 import { Button, Glass, Screen, SectionTitle } from '../../ui/kit.tsx';
@@ -147,6 +148,8 @@ export default function You() {
         ))}
       </Glass>
 
+      {Platform.OS === 'web' && <OfflineCard />}
+
       <SectionTitle>Photo recognition</SectionTitle>
       <Pressable onPress={() => router.push('/gemini')}>
         <Glass style={{ flexDirection: 'row', alignItems: 'center', gap: S.md }}>
@@ -187,3 +190,28 @@ const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', gap: S.md, paddingHorizontal: S.lg, paddingVertical: 14 },
   border: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: C.hairline },
 });
+
+/** Tells you plainly whether this copy of the app will open with no signal. */
+function OfflineCard() {
+  const { state, homeScreen } = useOfflineStatus();
+  const ready = state === 'ready';
+  const title = ready ? 'Ready to use offline' : state === 'preparing' ? 'Saving for offline use…' : state === 'dev' ? 'Offline mode is off in development' : 'Offline use not available here';
+  let detail = ready
+    ? 'Logging, search, targets and trends work with no signal. Barcode lookups and photo recognition need signal.'
+    : state === 'preparing'
+      ? 'Keep the app open with signal for a few seconds. This also happens once after each update.'
+      : state === 'dev' ? 'It switches on in the published app.' : 'This browser can’t save the app for offline use.';
+  if (!homeScreen && state !== 'dev') detail += ' You’re in a Safari tab: the home-screen icon keeps its own separate copy and data, so check there too.';
+  return (
+    <>
+      <SectionTitle>Offline</SectionTitle>
+      <Glass style={{ flexDirection: 'row', alignItems: 'center', gap: S.md }}>
+        <Icon name={ready ? 'check' : 'info'} color={ready ? C.aurora : C.textDim} />
+        <View style={{ flex: 1 }}>
+          <Text style={F.heading}>{title}</Text>
+          <Text style={F.small}>{detail}</Text>
+        </View>
+      </Glass>
+    </>
+  );
+}
