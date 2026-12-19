@@ -15,7 +15,9 @@
          scroll the page itself, bounce, or zoom. Only the app's own lists scroll. */
       html, body {
         width: 100%; height: 100%; margin: 0;
-        overflow: hidden; overscroll-behavior: none; background: #03060F;
+        overflow: hidden; overscroll-behavior: none;
+        /* iPhone paints the strip it reserves at the bottom with this colour: match the lake. */
+        background: #030A14;
         -webkit-text-size-adjust: 100%; text-size-adjust: 100%;
         touch-action: manipulation; -webkit-tap-highlight-color: transparent;
       }
