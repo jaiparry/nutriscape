@@ -51,20 +51,58 @@
       (function () {
         // Size to what the browser actually shows. (Forcing the full screen
         // height made iPhone cut off the bottom of the app, tab bar included.)
-        function fit() {
-          document.documentElement.style.setProperty('--app-h', window.innerHeight + 'px');
-        }
         function typing() {
           var el = document.activeElement;
           return el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable);
         }
         function settle() { if (!typing() && (window.scrollY || window.scrollX)) window.scrollTo(0, 0); }
+        // While typing, iPhone slides the page up to make room for the keyboard,
+        // which pushed the header under the clock. Instead, fit the app to the part
+        // of the screen above the keyboard and let its own scrolling do the rest.
+        var vv = window.visualViewport;
+        function fitKeyboard() {
+          var root = document.getElementById('root');
+          var open = vv && typing() && vv.height < window.innerHeight - 80;
+          if (root) root.style.top = open ? vv.offsetTop + 'px' : '0px';
+          document.documentElement.style.setProperty('--app-h', (open ? vv.height : window.innerHeight) + 'px');
+        }
+        var fit = fitKeyboard;
         fit();
         window.addEventListener('resize', fit);
         window.addEventListener('orientationchange', function () { setTimeout(fit, 300); });
-        window.addEventListener('focusout', function () { setTimeout(settle, 60); setTimeout(settle, 400); });
+        window.addEventListener('focusin', function () { setTimeout(fit, 50); setTimeout(fit, 350); });
+        window.addEventListener('focusout', function () { setTimeout(function () { settle(); fit(); }, 60); setTimeout(function () { settle(); fit(); }, 400); });
         window.addEventListener('scroll', function () { setTimeout(settle, 120); }, { passive: true });
-        if (window.visualViewport) window.visualViewport.addEventListener('resize', function () { setTimeout(settle, 60); });
+        if (vv) {
+          vv.addEventListener('resize', function () { fit(); setTimeout(settle, 60); });
+          vv.addEventListener('scroll', fit);
+        }
+      })();
+      // A home-screen app resumes from memory instead of reloading, so it can sit on
+      // an old version for days. Check for a new one when it comes back into view.
+      (function () {
+        if (location.hostname === 'localhost') return;
+        var re = /entry-[a-f0-9]+\.js/, shown = false, last = 0;
+        function mine() { var s = document.querySelector('script[src*="entry-"]'); var m = s && s.src.match(re); return m && m[0]; }
+        function check() {
+          if (shown || !navigator.onLine || Date.now() - last < 30000) return;
+          last = Date.now();
+          fetch('__BASE__/?update-check=' + Date.now(), { cache: 'no-store' }).then(function (r) { return r.ok ? r.text() : ''; }).then(function (html) {
+            var m = html.match(re), cur = mine();
+            if (m && cur && m[0] !== cur) banner();
+          }).catch(function () {});
+        }
+        function banner() {
+          shown = true;
+          var b = document.createElement('button');
+          b.textContent = 'New version ready \u00b7 Tap to update';
+          b.setAttribute('style', 'position:fixed;z-index:9999;left:50%;transform:translateX(-50%);top:calc(env(safe-area-inset-top, 0px) + 10px);padding:12px 18px;border-radius:999px;border:1px solid rgba(92,255,176,.5);background:#13224A;color:#E8F0FF;font:600 15px -apple-system,system-ui,sans-serif;box-shadow:0 6px 24px rgba(0,0,0,.45);white-space:nowrap');
+          b.onclick = function () { b.textContent = 'Updating\u2026'; location.reload(); };
+          document.body.appendChild(b);
+        }
+        document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') check(); });
+        window.addEventListener('focus', check);
+        setTimeout(check, 4000);
       })();
       // Ask the browser not to clear our data under storage pressure.
       if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(function () {});

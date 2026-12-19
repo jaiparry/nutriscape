@@ -78,6 +78,8 @@ self.addEventListener('fetch', (e) => {
   const url = new URL(req.url);
   // Only our own files. Gemini, Open Food Facts, product images etc. go straight to the network.
   if (url.origin !== self.location.origin) return;
+  // The page's "is there a new version?" check must see the live site, never this cache.
+  if (url.searchParams.has('update-check')) return;
 
   if (req.mode === 'navigate') {
     // Fresh page when online (so updates arrive), cached app shell when not.
