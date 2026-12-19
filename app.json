@@ -1,11 +1,11 @@
 {
   "expo": {
-    "name": "nutriscape",
+    "name": "Nutriscape",
     "slug": "nutriscape",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
-    "userInterfaceStyle": "light",
+    "userInterfaceStyle": "dark",
     "ios": {
       "supportsTablet": true
     },
@@ -19,13 +19,20 @@
       "predictiveBackGestureEnabled": false
     },
     "web": {
-      "favicon": "./assets/favicon.png"
+      "favicon": "./assets/favicon.png",
+      "output": "single",
+      "bundler": "metro",
+      "name": "Nutriscape",
+      "shortName": "Nutriscape",
+      "themeColor": "#03060F",
+      "backgroundColor": "#03060F"
     },
     "plugins": [
       "expo-router",
       "expo-font",
       "expo-sharing",
       "expo-sqlite"
-    ]
+    ],
+    "backgroundColor": "#03060F"
   }
 }

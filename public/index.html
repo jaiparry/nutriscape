@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en-GB">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Nutriscape</title>
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Nutriscape" />
+    <link rel="apple-touch-icon" href="__BASE__/apple-touch-icon.png" />
+    <link rel="manifest" href="__BASE__/manifest.webmanifest" />
+    <style id="expo-reset">
+      html, body { height: 100%; background: #03060F; }
+      body { overflow: hidden; overscroll-behavior: none; -webkit-tap-highlight-color: transparent; }
+      #root { display: flex; height: 100%; flex: 1; }
+    </style>
+  </head>
+  <body>
+    <noscript>Nutriscape needs JavaScript turned on.</noscript>
+    <div id="root"></div>
+    <script>
+      if ('serviceWorker' in navigator && location.hostname !== 'localhost') {
+        window.addEventListener('load', function () {
+          navigator.serviceWorker.register('__BASE__/sw.js', { scope: '__BASE__/' }).catch(function () {});
+        });
+      }
+      // Ask the browser not to clear our data under storage pressure.
+      if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(function () {});
+    </script>
+  </body>
+</html>

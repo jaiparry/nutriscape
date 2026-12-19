@@ -42,7 +42,8 @@
     "web": "expo start --web",
     "test": "node --test \"src/**/*.test.ts\"",
     "typecheck": "tsc --noEmit",
-    "postinstall": "node scripts/copy-wasm.mjs"
+    "postinstall": "node scripts/copy-wasm.mjs",
+    "build:web": "node scripts/build-web.mjs"
   },
   "private": true
 }
