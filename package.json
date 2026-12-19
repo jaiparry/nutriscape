@@ -5,6 +5,7 @@
   "dependencies": {
     "@expo/metro-runtime": "~58.0.19",
     "@react-native-async-storage/async-storage": "2.2.0",
+    "barcode-detector": "^3.2.6",
     "expo": "~58.1.4",
     "expo-camera": "~58.0.15",
     "expo-constants": "~58.0.16",
@@ -40,7 +41,8 @@
     "ios": "expo start --ios",
     "web": "expo start --web",
     "test": "node --test \"src/**/*.test.ts\"",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "postinstall": "node scripts/copy-wasm.mjs"
   },
   "private": true
 }

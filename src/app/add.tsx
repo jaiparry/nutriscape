@@ -21,7 +21,7 @@ import { useApp } from '../state/store.ts';
 import { useDay } from '../state/useDay.ts';
 import { snapshotToRecord, useFoodDb } from '../state/useFoodDb.ts';
 import { C, F, R, S } from '../theme/theme.ts';
-import { BarcodeScanner } from '../ui/BarcodeScanner.tsx';
+import { BarcodeScanner } from '../ui/BarcodeScanner'; // .web.tsx on web
 import { FoodSheet, FoodVisual } from '../ui/FoodSheet.tsx';
 import { Icon } from '../ui/icons.tsx';
 import type { IconName } from '../ui/icons.tsx';
