@@ -171,6 +171,6 @@ const styles = StyleSheet.create({
   optionOn: { borderColor: 'rgba(92,255,176,0.6)', backgroundColor: 'rgba(92,255,176,0.08)' },
   radio: { width: 20, height: 20, borderRadius: 10, borderWidth: 2, borderColor: C.textFaint, alignItems: 'center', justifyContent: 'center' },
   radioDot: { width: 10, height: 10, borderRadius: 5, backgroundColor: C.aurora },
-  field: { flexDirection: 'row', alignItems: 'center', backgroundColor: 'rgba(160,200,255,0.07)', borderRadius: R.sm, borderWidth: 1, borderColor: C.glassBorder, paddingHorizontal: S.md },
+  field: { flexDirection: 'row', alignItems: 'center', backgroundColor: 'rgba(18,30,56,0.82)', borderRadius: R.sm, borderWidth: 1, borderColor: C.glassBorder, paddingHorizontal: S.md },
   fieldInput: { flex: 1, color: C.text, fontSize: 17, paddingVertical: 12, ...(Platform.OS === 'web' ? ({ outlineStyle: 'none' } as object) : {}) },
 });

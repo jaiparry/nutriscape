@@ -155,7 +155,7 @@ export function AuroraBackground({ dim = 0 }: { dim?: number }) {
   const op = (v: Animated.Value, a: number, b: number) => v.interpolate({ inputRange: [0, 1], outputRange: [a, b] });
 
   return (
-    <View style={StyleSheet.absoluteFill} onLayout={onLayout} pointerEvents="none">
+    <View style={[StyleSheet.absoluteFill, { overflow: 'hidden' }]} onLayout={onLayout} pointerEvents="none">
       {scene && (
         <>
           {/* Sky */}

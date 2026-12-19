@@ -533,7 +533,7 @@ function PhotoPanel({ ownFoods, snapOf, onLog, date }: { ownFoods: FoodRecord[];
                 placeholder="Not quite right? Add a detail, e.g. “large portion, fried in oil”"
                 placeholderTextColor={C.textFaint}
                 selectionColor={C.aurora}
-                style={[styles.searchInput, { fontSize: 15 }]}
+                style={[styles.searchInput, { fontSize: 16 }]}
                 onSubmitEditing={() => hint.trim() && analyse(uri, hint, careful)}
                 returnKeyType="send"
               />
