@@ -81,6 +81,15 @@ const DEFAULT_PICK: Record<string, string> = {
   potatoes: 'boiled potatoes',
   egg: 'boiled egg',
   eggs: 'boiled egg',
+  chilli: 'chilli con carne with rice',
+  curry: 'chicken curry with rice',
+  oats: 'porridge oats (dry)',
+  beef: 'beef mince, cooked',
+  steak: 'sirloin steak, grilled',
+  fish: 'cod, cooked',
+  toast: 'bread, white, commercially prepared, toasted',
+  pancake: 'pancakes, plain, prepared from recipe',
+  pancakes: 'pancakes, plain, prepared from recipe',
 };
 
 export function normalise(s: string): string {

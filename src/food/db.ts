@@ -33,7 +33,9 @@ export function decode(raw: RawDb): FoodRecord[] {
       id,
       name,
       subtitle: base,
-      words: [words, base].filter(Boolean).join(' '),
+      // A dish's recipe line ("Made from 65 g tortilla + …") is shown, not searched:
+      // otherwise "tortilla" would find every wrap before the tortilla itself.
+      words: (id.startsWith('r-') ? [words] : [words, base]).filter(Boolean).join(' '),
       aliases: words,
       category,
       uk: (flags & 2) !== 0,

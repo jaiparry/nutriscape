@@ -40,3 +40,4 @@ yarn-error.*
 /ios
 /android
 public/zxing_reader.wasm
+__pycache__/

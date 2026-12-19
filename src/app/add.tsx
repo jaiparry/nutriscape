@@ -7,7 +7,7 @@ import { ActivityIndicator, Animated, Image, Platform, Pressable, StyleSheet, Te
 import { router, useLocalSearchParams } from 'expo-router';
 import * as ImagePicker from 'expo-image-picker';
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
-import { analysePhoto, describeError } from '../ai/gemini.ts';
+import { analyseDish, analysePhoto, describeError } from '../ai/gemini.ts';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { categoryEmoji, toSnapshot } from '../food/db.ts';
 import type { FoodRecord } from '../food/db.ts';
@@ -117,12 +117,15 @@ function FoodList({ foods, onPick, onQuick }: { foods: FoodSnapshot[]; onPick: (
 
 // ── Search ─────────────────────────────────────────────────────────────
 
-function SearchPanel({ ownFoods, snapOf, onPick, onQuick, initialQuery = '' }: {
+function SearchPanel({ ownFoods, snapOf, onPick, onQuick, onLogMany, onBuild, date, initialQuery = '' }: {
   initialQuery?: string;
   ownFoods: FoodRecord[];
   snapOf: SnapOf;
   onPick: (f: FoodSnapshot, grams?: number) => void;
   onQuick: (f: FoodSnapshot, grams: number) => void;
+  onLogMany: (items: Item[]) => void;
+  onBuild: (text: string) => void;
+  date: string;
 }) {
   const db = useFoodDb();
   const recents = useApp((s) => s.recents);
@@ -170,12 +173,12 @@ function SearchPanel({ ownFoods, snapOf, onPick, onQuick, initialQuery = '' }: {
         </View>
       ) : dq.length >= 2 ? (
         results.length ? (
-          <View style={{ marginTop: S.md }}><FoodList foods={results} onPick={(f) => onPick(f)} onQuick={onQuick} /></View>
+          <View style={{ marginTop: S.md }}>
+            <FoodList foods={results} onPick={(f) => onPick(f)} onQuick={onQuick} />
+            <DishHelper key={dq} query={dq} found ownFoods={ownFoods} snapOf={snapOf} date={date} onLog={onLogMany} onBuild={onBuild} />
+          </View>
         ) : (
-          <Glass style={{ marginTop: S.md }}>
-            <Text style={F.body}>No match for “{dq}”.</Text>
-            <Text style={[F.small, { marginTop: 4 }]}>Try a simpler word (e.g. “curry” rather than “chicken tikka masala”), or log the parts with Type a meal.</Text>
-          </Glass>
+          <DishHelper key={dq} query={dq} found={false} ownFoods={ownFoods} snapOf={snapOf} date={date} onLog={onLogMany} onBuild={onBuild} />
         )
       ) : (
         <>
@@ -209,6 +212,99 @@ function SearchPanel({ ownFoods, snapOf, onPick, onQuick, initialQuery = '' }: {
         </>
       )}
     </View>
+  );
+}
+
+/**
+ * For dishes the database doesn't have: Gemini splits the dish into ingredients
+ * (each then matched to the database, so every nutrient still comes through),
+ * or the person builds it from its parts in Type a meal, which works offline.
+ */
+function DishHelper({ query, found, ownFoods, snapOf, date, onLog, onBuild }: {
+  query: string;
+  found: boolean;
+  ownFoods: FoodRecord[];
+  snapOf: SnapOf;
+  date: string;
+  onLog: (items: Item[]) => void;
+  onBuild: (text: string) => void;
+}) {
+  const db = useFoodDb();
+  const key = useApp((s) => s.geminiKey);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [dish, setDish] = useState<string | null>(null);
+  const [items, setItems] = useState<Resolved[] | null>(null);
+  const alive = useRef(true);
+  useEffect(() => () => { alive.current = false; }, []);
+
+  const ask = async () => {
+    if (!key || !db || busy) return;
+    tap();
+    setBusy(true);
+    setError(null);
+    try {
+      const a = await analyseDish(key, query);
+      if (!alive.current) return;
+      setDish(a.dish);
+      setItems(a.items.map((it) => resolveSeen(it, db, ownFoods, 'Gemini')));
+      tap('success');
+    } catch (e) {
+      if (alive.current) setError(describeError(e));
+    } finally {
+      if (alive.current) setBusy(false);
+    }
+  };
+
+  if (items) {
+    return (
+      <View style={{ marginTop: S.lg }}>
+        <Text style={F.tiny}>Gemini’s breakdown</Text>
+        <Text style={[F.title, { marginTop: 2 }]}>{dish}</Text>
+        <Text style={[F.small, { marginTop: 4 }]}>One typical portion. Check the amounts before logging.</Text>
+        <ItemsReview items={items} setItems={(fn) => setItems((l) => fn(l ?? []))} snapOf={snapOf} date={date} cta="Log" onLog={(list) => { onLog(list); setItems(null); setDish(null); }} />
+      </View>
+    );
+  }
+
+  const buttons = (
+    <View style={{ gap: S.sm, marginTop: S.md }}>
+      {key ? (
+        <Button
+          title={busy ? 'Working it out…' : `Ask Gemini to break it down`}
+          kind={found ? 'ghost' : 'primary'}
+          small={found}
+          disabled={busy || !db}
+          onPress={ask}
+          icon={busy ? <ActivityIndicator color={found ? C.aurora : '#04231A'} size="small" /> : <Icon name="sparkle" size={found ? 16 : 18} color={found ? C.text : '#04231A'} />}
+        />
+      ) : null}
+      <Button title="Build it from its parts" kind={key || found ? 'quiet' : 'primary'} small={found} onPress={() => onBuild(query)} icon={<Icon name="type" size={found ? 16 : 18} color={key || found ? C.text : '#04231A'} />} />
+    </View>
+  );
+
+  if (found) {
+    return (
+      <View style={{ marginTop: S.lg }}>
+        <Text style={F.small}>Not what you had?</Text>
+        {buttons}
+        {error && <Text style={[F.small, { color: C.below, marginTop: S.sm }]}>{error}</Text>}
+      </View>
+    );
+  }
+
+  return (
+    <Glass style={{ marginTop: S.md }}>
+      <Text style={F.body}>No match for “{query}”.</Text>
+      <Text style={[F.small, { marginTop: 4 }]}>
+        {key
+          ? 'Gemini can split it into its ingredients with typical amounts, and every nutrient then comes from the database. Or list the parts yourself.'
+          : 'List its parts (e.g. “2 slices of bread, ham, cheddar, butter”) and they’re matched to the database. With a free Gemini key, it can do the breakdown for you.'}
+      </Text>
+      {buttons}
+      {!key && <Pressable onPress={() => router.push('/gemini')} style={{ marginTop: S.md }}><Text style={[F.small, { color: C.aurora }]}>Set up Gemini →</Text></Pressable>}
+      {error && <Text style={[F.small, { color: C.below, marginTop: S.sm }]}>{error}</Text>}
+    </Glass>
   );
 }
 
@@ -341,7 +437,8 @@ function ItemsReview({ items, setItems, snapOf, date, cta, onLog }: {
   );
 }
 
-function TypedMeal({ ownFoods, snapOf, onLog, placeholder, cta, date }: {
+function TypedMeal({ ownFoods, snapOf, onLog, placeholder, cta, date, initialText = '' }: {
+  initialText?: string;
   ownFoods: FoodRecord[];
   snapOf: SnapOf;
   onLog: (items: Item[]) => void;
@@ -350,9 +447,14 @@ function TypedMeal({ ownFoods, snapOf, onLog, placeholder, cta, date }: {
   date: string;
 }) {
   const db = useFoodDb();
-  const [text, setText] = useState('');
+  const [text, setText] = useState(initialText);
   const [items, setItems] = useState<Resolved[] | null>(null);
   const [resolvedFor, setResolvedFor] = useState('');
+  // Arriving from search with a dish name: work it out straight away.
+  useEffect(() => {
+    if (db && initialText.trim() && !items) { setItems(resolveMeal(initialText, db, ownFoods)); setResolvedFor(initialText); }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [db]);
 
   const work = () => {
     if (!db || !text.trim()) return;
@@ -568,6 +670,7 @@ export default function AddScreen() {
   const [mode, setMode] = useState<Mode>(params.mode ?? 'search');
   const [selected, setSelected] = useState<{ food: FoodSnapshot; grams?: number } | null>(null);
   const [count, setCount] = useState(0);
+  const [typedSeed, setTypedSeed] = useState<{ text: string; n: number }>({ text: '', n: 0 });
   const { totals, targets } = useDay(date);
   const addEntry = useApp((s) => s.addEntry);
   const addEntries = useApp((s) => s.addEntries);
@@ -629,7 +732,7 @@ export default function AddScreen() {
           {MODES.map((m) => {
             const on = mode === m.id;
             return (
-              <Pressable key={m.id} onPress={() => { tap('select'); setMode(m.id); }} style={[styles.mode, on && styles.modeOn]} accessibilityRole="tab" accessibilityState={{ selected: on }}>
+              <Pressable key={m.id} onPress={() => { tap('select'); setTypedSeed((t) => ({ ...t, text: '' })); setMode(m.id); }} style={[styles.mode, on && styles.modeOn]} accessibilityRole="tab" accessibilityState={{ selected: on }}>
                 <Icon name={m.icon} size={20} color={on ? C.aurora : C.textDim} />
                 <Text style={{ color: on ? C.text : C.textDim, fontSize: 12, fontWeight: on ? '700' : '500', marginTop: 4 }} numberOfLines={1}>{m.label}</Text>
               </Pressable>
@@ -638,11 +741,17 @@ export default function AddScreen() {
         </View>
 
         {mode === 'search' && (
-          <SearchPanel initialQuery={params.q} ownFoods={ownFoods} snapOf={snapOf} onPick={(food, grams) => setSelected({ food, grams })} onQuick={(f, g) => logOne(f, g)} />
+          <SearchPanel initialQuery={params.q} ownFoods={ownFoods} snapOf={snapOf} onPick={(food, grams) => setSelected({ food, grams })} onQuick={(f, g) => logOne(f, g)}
+            date={date}
+            onLogMany={(items) => logMany(items)}
+            onBuild={(text) => { tap('select'); setTypedSeed((s) => ({ text, n: s.n + 1 })); setMode('type'); }}
+          />
         )}
         {mode === 'scan' && <ScanPanel onFound={(food) => setSelected({ food })} />}
         {mode === 'type' && (
           <TypedMeal
+            key={typedSeed.n}
+            initialText={typedSeed.text}
             ownFoods={ownFoods}
             snapOf={snapOf}
             date={date}

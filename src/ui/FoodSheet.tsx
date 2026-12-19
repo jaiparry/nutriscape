@@ -82,13 +82,16 @@ export function FoodSheet({
   };
   const step = (dir: 1 | -1) => {
     tap('select');
-    if (serving) {
+    if (serving && !(dir < 0 && count <= 0.5)) {
       const next = Math.max(0.5, count + dir * 0.5);
       setCount(next);
       setGramsText(String(Math.round(serving.grams * next)));
     } else {
-      const inc = grams >= 200 ? 25 : 10;
-      setGramsText(String(Math.max(inc, Math.round(grams / inc) * inc + dir * inc)));
+      // Below half a serving, carry on in grams rather than stopping.
+      if (serving) setServing(undefined);
+      const inc = grams > 200 || (grams === 200 && dir > 0) ? 25 : grams > 20 || (grams === 20 && dir > 0) ? 10 : 5;
+      const snapped = dir > 0 ? Math.floor(grams / inc) * inc + inc : Math.ceil(grams / inc) * inc - inc;
+      setGramsText(String(Math.max(5, snapped)));
     }
   };
 
@@ -142,9 +145,9 @@ export function FoodSheet({
       )}
 
       <View style={styles.amountRow}>
-        <Pressable onPress={() => step(-1)} style={styles.stepBtn} accessibilityLabel="Less"><Icon name="minus" /></Pressable>
-        <View style={{ flex: 1, alignItems: 'center' }}>
-          <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 4 }}>
+        <Pressable onPress={() => step(-1)} hitSlop={8} style={styles.stepBtn} accessibilityLabel="Less"><Icon name="minus" /></Pressable>
+        <View style={{ flex: 1, minWidth: 0, alignItems: 'center', overflow: 'hidden' }}>
+          <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 4, maxWidth: '100%' }}>
             <TextInput
               value={gramsText}
               onChangeText={(t) => { setGramsText(t.replace(/[^\d.,]/g, '')); setServing(undefined); }}
@@ -157,7 +160,7 @@ export function FoodSheet({
           </View>
           <Text style={F.small}>{serving ? `${count === 1 ? '' : `${count} × `}${serving.label}` : 'Type an amount or use − / +'}</Text>
         </View>
-        <Pressable onPress={() => step(1)} style={styles.stepBtn} accessibilityLabel="More"><Icon name="plus" /></Pressable>
+        <Pressable onPress={() => step(1)} hitSlop={8} style={styles.stepBtn} accessibilityLabel="More"><Icon name="plus" /></Pressable>
       </View>
 
       {onMealChange && (
@@ -225,8 +228,8 @@ export function FoodSheet({
 
 const styles = StyleSheet.create({
   amountRow: { flexDirection: 'row', alignItems: 'center', gap: S.md, marginTop: S.lg, padding: S.sm, borderRadius: R.md, backgroundColor: 'rgba(160,200,255,0.06)', borderWidth: 1, borderColor: C.glassBorder },
-  stepBtn: { width: 48, height: 48, borderRadius: 24, backgroundColor: 'rgba(160,200,255,0.10)', alignItems: 'center', justifyContent: 'center' },
-  gramsInput: { color: C.text, fontSize: 34, fontWeight: '700', minWidth: 60, textAlign: 'center', padding: 0, fontVariant: ['tabular-nums'] },
+  stepBtn: { width: 48, height: 48, zIndex: 2, borderRadius: 24, backgroundColor: 'rgba(160,200,255,0.10)', alignItems: 'center', justifyContent: 'center' },
+  gramsInput: { color: C.text, fontSize: 34, fontWeight: '700', width: 120, maxWidth: '100%', textAlign: 'center', padding: 0, fontVariant: ['tabular-nums'] },
   summary: { flexDirection: 'row', alignItems: 'center', gap: S.lg, marginTop: S.lg, padding: S.lg, borderRadius: R.md, backgroundColor: 'rgba(92,255,176,0.06)', borderWidth: 1, borderColor: 'rgba(92,255,176,0.18)' },
   warn: { flexDirection: 'row', gap: 8, alignItems: 'center', marginTop: S.md, padding: S.md, borderRadius: R.sm, backgroundColor: 'rgba(255,84,112,0.10)' },
   miniTrack: { flex: 1, height: 8, borderRadius: 99, backgroundColor: C.track, overflow: 'hidden' },

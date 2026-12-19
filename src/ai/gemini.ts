@@ -201,12 +201,11 @@ function thinkingFor(model: string, careful: boolean): Record<string, unknown> |
   return undefined;
 }
 
-export async function analysePhoto(key: string, base64Jpeg: string, opts: { hint?: string; careful?: boolean } = {}): Promise<PhotoAnalysis> {
+/** Sends one request through the model plan, falling through busy models. */
+async function generate(key: string, parts: unknown[], careful: boolean, blockedMessage: string): Promise<PhotoAnalysis> {
   const plan = await availableModels(key);
-  const careful = !!opts.careful;
-  const prompt = opts.hint?.trim() ? `${PROMPT}\n\nThe person adds: "${opts.hint.trim()}"` : PROMPT;
   const bodyFor = (model: string, thinking: boolean) => JSON.stringify({
-    contents: [{ role: 'user', parts: [{ inline_data: { mime_type: 'image/jpeg', data: base64Jpeg } }, { text: prompt }] }],
+    contents: [{ role: 'user', parts }],
     generationConfig: {
       temperature: 0.2, responseMimeType: 'application/json', responseSchema: SCHEMA,
       ...(thinking && thinkingFor(model, careful) ? { thinkingConfig: thinkingFor(model, careful) } : {}),
@@ -235,12 +234,33 @@ export async function analysePhoto(key: string, base64Jpeg: string, opts: { hint
     const json = await res.json();
     const text: string | undefined = json?.candidates?.[0]?.content?.parts?.map((p: { text?: string }) => p.text ?? '').join('');
     if (!text) {
-      last = new GeminiFailure({ kind: 'other', message: json?.promptFeedback?.blockReason ? 'Gemini declined to look at this photo.' : 'Gemini returned nothing. Try again.' });
+      last = new GeminiFailure({ kind: 'other', message: json?.promptFeedback?.blockReason ? blockedMessage : 'Gemini returned nothing. Try again.' });
       continue;
     }
     return parseAnalysis(text, model);
   }
   throw last ?? new GeminiFailure({ kind: 'other', message: 'No Gemini model was available.' });
+}
+
+export async function analysePhoto(key: string, base64Jpeg: string, opts: { hint?: string; careful?: boolean } = {}): Promise<PhotoAnalysis> {
+  const prompt = opts.hint?.trim() ? `${PROMPT}\n\nThe person adds: "${opts.hint.trim()}"` : PROMPT;
+  return generate(key, [{ inline_data: { mime_type: 'image/jpeg', data: base64Jpeg } }, { text: prompt }], !!opts.careful, 'Gemini declined to look at this photo.');
+}
+
+const DISH_PROMPT = `You are a nutrition assistant. Someone in the UK has eaten the dish or meal described below and wants to log it, but it is not in their food database.
+Break it into its main ingredients as separate items, with the amount of each in ONE typical UK portion in grams (millilitres for drinks), unless the description gives an amount or size (e.g. "large", "two", "half"), which you must respect.
+Include cooking fats, sauces and dressings that are normally part of it. Leave out trace seasonings such as salt, pepper and dried herbs.
+Use British food names. For "search", give a short generic name a food database would contain, with the cooking method (e.g. "white bread", "cheddar cheese", "ham, sliced", "butter", "chicken breast, roasted").
+Also estimate kcal, protein, carbs and fat for each item AS PORTIONED. Set "dish" to a tidy name for the whole thing.
+If the text is not a food or drink, return an empty items list and explain in note.
+
+Description: `;
+
+/** Breaks a named dish ("ham and cheese toastie") into ingredients and grams. */
+export async function analyseDish(key: string, description: string, opts: { careful?: boolean } = {}): Promise<PhotoAnalysis> {
+  const d = description.trim().slice(0, 300);
+  if (!d) throw new GeminiFailure({ kind: 'other', message: 'Type a dish first.' });
+  return generate(key, [{ text: DISH_PROMPT + JSON.stringify(d) }], !!opts.careful, 'Gemini declined to answer that.');
 }
 
 export function describeError(e: unknown): string {
@@ -249,7 +269,7 @@ export function describeError(e: unknown): string {
     case 'no-key': return 'Add your free Gemini key in You → Photo recognition to use this.';
     case 'bad-key': return 'Google didn’t accept your Gemini key. Check it in You → Photo recognition.';
     case 'rate-limit': return 'You’ve hit Gemini’s free limit for now. Wait a minute (or until tomorrow if it’s the daily limit), or type what’s on the plate instead.';
-    case 'not-food': return d.note ? `No food spotted: ${d.note}` : 'Gemini couldn’t see any food in this photo.';
+    case 'not-food': return d.note ? `No food found: ${d.note}` : 'Gemini couldn’t find any food in that.';
     case 'network': return 'Couldn’t reach Gemini. Check your connection.';
     case 'other': return d.message;
   }

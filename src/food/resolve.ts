@@ -5,6 +5,7 @@
 import type { Serving } from '../nutrition/totals.ts';
 import type { FoodDb, FoodRecord } from './db.ts';
 import { parseMeal } from './parse.ts';
+import { normalise } from './search.ts';
 import type { ParsedItem, Unit } from './parse.ts';
 
 export interface Resolved {
@@ -59,11 +60,33 @@ function amountFor(item: ParsedItem, food: FoodRecord): { grams: number; label: 
   return { grams: 100 * q, label: times('100 g'), guessed: true };
 }
 
+const DISH_STOP = new Set(['and', 'with', 'of', 'the', 'a', 'an', 'in', 'on', 'some', 'n']);
+const stem = (w: string) => w.replace(/ies?$/, 'y').replace(/oes$/, 'o').replace(/([^s])s$/, '$1');
+const wordsOf = (t: string) => normalise(t).split(/[^a-z0-9]+/).filter((w) => w && !DISH_STOP.has(w)).map(stem);
+
+/**
+ * Ready-made dishes ("r-…" ids) only count as a match when the text actually names the
+ * dish, so an ingredient like "flour tortilla" never turns into a whole "Chicken wrap".
+ */
+export function dishFits(food: FoodRecord, text: string): boolean {
+  if (!food.id.startsWith('r-')) return true;
+  const have = new Set(wordsOf(text));
+  if (wordsOf(food.name).every((w) => have.has(w))) return true;
+  const phrase = normalise(text).trim();
+  return phrase.length > 2 && ` ${normalise(food.words ?? '')} `.includes(` ${phrase} `);
+}
+
+/** Dishes the text doesn't name go to the back (still offered as a swap). */
+function rankForText(foods: FoodRecord[], text: string): FoodRecord[] {
+  const fit = foods.filter((f) => dishFits(f, text));
+  return fit.length ? [...fit, ...foods.filter((f) => !fit.includes(f))] : foods;
+}
+
 export function resolveItem(item: ParsedItem, db: FoodDb, extra: FoodRecord[] = []): Resolved {
   const hits = db.search(item.food, 6);
   // The person's own foods (custom, barcoded) win when their name matches well.
   const own = extra.filter((f) => f.name.toLowerCase().includes(item.food.toLowerCase()));
-  const options = [...own, ...hits].slice(0, 6);
+  const options = [...own, ...rankForText(hits, item.food)].slice(0, 6);
   const food = options[0] ?? null;
   if (!food) return { item, food: null, grams: 0, amountLabel: '', options: [], guessed: true };
   const a = amountFor(item, food);
@@ -112,10 +135,12 @@ function estimatedFood(it: SeenItem): FoodRecord {
  * sanity check: a match that disagrees wildly (e.g. "rice" → dry rice) is skipped
  * in favour of a closer one.
  */
-export function resolveSeen(it: SeenItem, db: FoodDb, extra: FoodRecord[] = []): Resolved {
+export function resolveSeen(it: SeenItem, db: FoodDb, extra: FoodRecord[] = [], source: 'photo' | 'Gemini' = 'photo'): Resolved {
+  const est = `(estimated from ${source})`;
   const item: ParsedItem = { text: it.name, food: it.search, quantity: 1, grams: it.grams };
   const seen = new Set<string>();
   const options = [...db.search(it.search, 6), ...db.search(it.name, 4)].filter((f) => !seen.has(f.id) && !!seen.add(f.id));
+  const named = (f: FoodRecord) => dishFits(f, it.search) || dishFits(f, it.name);
   const own = extra.filter((f) => f.name.toLowerCase().includes(it.name.toLowerCase()));
   const all = [...own, ...options];
   const kcalAt = (f: FoodRecord) => ((f.per100.energy ?? 0) * it.grams) / 100;
@@ -125,15 +150,15 @@ export function resolveSeen(it: SeenItem, db: FoodDb, extra: FoodRecord[] = []):
     return r > 0.45 && r < 2.2;
   };
   const sure = it.confidence >= 0.6 ? '' : ' · not sure, check this';
-  const food = all.find(plausible);
+  const food = all.find((f) => named(f) && plausible(f));
   if (food) {
-    return { item, food, grams: it.grams, amountLabel: `${it.grams} ${it.liquid ? 'ml' : 'g'} (estimated from photo)`, options: all.slice(0, 6), guessed: it.confidence < 0.6, note: `Seen as “${it.name}”${sure}` };
+    return { item, food, grams: it.grams, amountLabel: `${it.grams} ${it.liquid ? 'ml' : 'g'} ${est}`, options: all.slice(0, 6), guessed: it.confidence < 0.6, note: `${source === 'photo' ? 'Seen as' : 'Gemini said'} “${it.name}”${sure}` };
   }
   // Nothing in the database fits: keep the AI's own estimate (macros only), clearly labelled.
-  const est = estimatedFood(it);
+  const guess = estimatedFood(it);
   return {
-    item, food: est, grams: it.grams, amountLabel: `${it.grams} ${it.liquid ? 'ml' : 'g'} (estimated from photo)`,
-    options: [est, ...all].slice(0, 6), guessed: true,
+    item, food: guess, grams: it.grams, amountLabel: `${it.grams} ${it.liquid ? 'ml' : 'g'} ${est}`,
+    options: [guess, ...all].slice(0, 6), guessed: true,
     note: `No close match in the food database, so only Gemini’s calorie and macro estimate is used${all.length ? '. Tap ▾ for similar foods' : ''}`,
   };
 }

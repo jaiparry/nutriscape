@@ -35,6 +35,7 @@ from collections import defaultdict
 csv.field_size_limit(10**8)
 sys.path.insert(0, os.path.dirname(__file__))
 from uk_foods import UK, RECIPES  # noqa: E402
+from uk_meals import MEALS  # noqa: E402
 
 # Nutriscape id -> list of (USDA nutrient id, multiplier to canonical unit), in priority order.
 MAP = {
@@ -389,13 +390,17 @@ def main():
     print(f'{len(uk_rows)} curated UK foods')
 
     uk_by_name = {r['name']: r for r in uk_rows}
-    for name, words, parts, portions in RECIPES:
+    missing = []
+    for name, words, parts, portions in RECIPES + MEALS:
         comps = []
         for ref, grams in parts:
             base = uk_by_name.get(ref) if isinstance(ref, str) else (by_id.get(str(ref)) or by_name.get(all_by_id.get(str(ref), {}).get('name', '').lower()))
             if base is None:
-                raise SystemExit(f'recipe {name!r}: component {ref!r} not found')
+                missing.append((name, ref))
+                continue
             comps.append((base, grams))
+        if len(comps) < len(parts):
+            continue
         total = sum(g for _, g in comps)
         v, est = {}, set()
         for k in MAP.keys() | {'omega3EPADHA', 'freeSugars'}:
@@ -410,7 +415,9 @@ def main():
         uk_rows.append({'id': f'r-{slug}', 'name': name, 'cat': comps[0][0]['cat'], 'v': v, 'est': est, 'words': words,
                         'portions': portions, 'uk': True, 'liquid': is_liquid(name),
                         'base': f'Made from {desc}'})
-    print(f'{len(RECIPES)} combination foods')
+    if missing:
+        raise SystemExit('missing recipe components: ' + ', '.join(sorted({str(r) for _, r in missing})))
+    print(f'{len(RECIPES) + len(MEALS)} combination foods and meals')
 
     keys = [k for k in MAP.keys()] + ['omega3EPADHA', 'freeSugars']
     cats = sorted({f['cat'] for f in foods})
