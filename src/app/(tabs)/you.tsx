@@ -150,6 +150,19 @@ export default function You() {
 
       {Platform.OS === 'web' && <OfflineCard />}
 
+      {Platform.OS === 'web' && (
+        <Pressable onPress={() => { window.location.assign(`${(process.env.EXPO_BASE_URL ?? '').replace(/\/$/, '')}/diag.html`); }} style={{ marginTop: S.md }}>
+          <Glass style={{ flexDirection: 'row', alignItems: 'center', gap: S.md }}>
+            <Icon name="info" color={C.textDim} />
+            <View style={{ flex: 1 }}>
+              <Text style={F.heading}>Screen check</Text>
+              <Text style={F.small}>Shows how your phone sizes the app. Useful for fixing layout problems.</Text>
+            </View>
+            <Icon name="right" size={18} color={C.textDim} />
+          </Glass>
+        </Pressable>
+      )}
+
       <SectionTitle>Photo recognition</SectionTitle>
       <Pressable onPress={() => router.push('/gemini')}>
         <Glass style={{ flexDirection: 'row', alignItems: 'center', gap: S.md }}>

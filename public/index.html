@@ -47,15 +47,10 @@
       // opens, Safari slides the page up and doesn't always slide it back,
       // which hides the top and leaves a gap at the bottom; put it back.
       (function () {
-        var standalone = navigator.standalone || (window.matchMedia && matchMedia('(display-mode: standalone)').matches);
+        // Size to what the browser actually shows. (Forcing the full screen
+        // height made iPhone cut off the bottom of the app, tab bar included.)
         function fit() {
-          var h = window.innerHeight;
-          if (standalone && screen && screen.height) {
-            var portrait = window.innerHeight >= window.innerWidth;
-            var full = portrait ? Math.max(screen.width, screen.height) : Math.min(screen.width, screen.height);
-            if (full > h && full - h < 160) h = full;
-          }
-          document.documentElement.style.setProperty('--app-h', h + 'px');
+          document.documentElement.style.setProperty('--app-h', window.innerHeight + 'px');
         }
         function typing() {
           var el = document.activeElement;

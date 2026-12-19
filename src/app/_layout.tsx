@@ -4,6 +4,7 @@ import { DarkTheme, Stack, ThemeProvider } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { AuroraBackground, ScrollContext } from '../theme/AuroraBackground.tsx';
 import { C } from '../theme/theme.ts';
+import { SafeAreaFix } from '../ui/SafeAreaFix';
 
 const theme = {
   ...DarkTheme,
@@ -13,6 +14,7 @@ const theme = {
 export default function RootLayout() {
   const scrollY = useRef(new Animated.Value(0)).current;
   return (
+    <SafeAreaFix>
     <ScrollContext.Provider value={scrollY}>
       <View style={{ flex: 1, backgroundColor: C.skyTop }}>
         <AuroraBackground />
@@ -30,5 +32,6 @@ export default function RootLayout() {
         </ThemeProvider>
       </View>
     </ScrollContext.Provider>
+    </SafeAreaFix>
   );
 }

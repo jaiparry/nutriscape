@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en-GB">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+    <title>Nutriscape · Screen check</title>
+    <meta name="theme-color" content="#03060F" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <style>
+      html, body { margin: 0; background: #2a0a12; color: #fff; font: 13px/1.35 -apple-system, system-ui, sans-serif; }
+      /* Bars: each tries a different way to reach the bottom of the screen. */
+      .bar { position: fixed; top: 0; width: 9%; opacity: 0.85; }
+      .lab { position: absolute; bottom: 2px; left: 0; right: 0; text-align: center; font-size: 10px; font-weight: 700; color: #000; }
+      #info { position: absolute; left: 50%; right: 4px; top: 70px; background: rgba(0,0,0,0.78); padding: 8px; border-radius: 8px; white-space: pre-wrap; font-size: 12px; }
+      #back { position: absolute; left: 50%; right: 4px; top: 12px; display: block; padding: 12px; text-align: center; background: #5CFFB0; color: #000; border-radius: 10px; font-weight: 700; text-decoration: none; }
+      #envp { position: fixed; top: 0; left: 0; width: 0; height: 0; visibility: hidden;
+        padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+    </style>
+  </head>
+  <body>
+    <div class="bar" style="left:0%;   bottom:0; background:#ff5c5c"><div class="lab">A</div></div>
+    <div class="bar" style="left:10%;  height:100vh;  background:#ffb35c"><div class="lab">B</div></div>
+    <div class="bar" style="left:20%;  height:100dvh; background:#ffe95c"><div class="lab">C</div></div>
+    <div class="bar" style="left:30%;  height:100lvh; background:#7dff5c"><div class="lab">D</div></div>
+    <div class="bar" id="scr" style="left:40%; background:#5cc8ff"><div class="lab">E</div></div>
+    <div id="envp"></div>
+    <a id="back" href="./">← Back to Nutriscape</a>
+    <div id="info">Measuring…</div>
+    <script>
+      function px(el, prop) { return Math.round(parseFloat(getComputedStyle(el)[prop]) || 0); }
+      function run() {
+        var full = Math.max(screen.width, screen.height);
+        document.getElementById('scr').style.height = full + 'px';
+        var e = document.getElementById('envp');
+        var bars = [].slice.call(document.querySelectorAll('.bar')).map(function (b) { return Math.round(b.getBoundingClientRect().height); });
+        var vv = window.visualViewport;
+        var lines = [
+          'Send me a screenshot of this whole screen.',
+          '',
+          'Home-screen app: ' + (navigator.standalone === true ? 'yes' : 'no') + ' / ' + (matchMedia('(display-mode: standalone)').matches ? 'standalone' : 'browser'),
+          'Screen: ' + screen.width + ' x ' + screen.height + ' @' + devicePixelRatio + 'x',
+          'innerHeight: ' + innerHeight + '  outer: ' + outerHeight,
+          'clientHeight: ' + document.documentElement.clientHeight,
+          'visualViewport: ' + (vv ? Math.round(vv.height) + ' (top ' + Math.round(vv.offsetTop) + ')' : 'n/a'),
+          'safe area T/B: ' + px(e, 'paddingTop') + ' / ' + px(e, 'paddingBottom') + '  L/R: ' + px(e, 'paddingLeft') + ' / ' + px(e, 'paddingRight'),
+          'bars A-E: ' + bars.join(', '),
+          '',
+          (navigator.userAgent.match(/OS [\d_]+/) || ['?'])[0].replace(/_/g, '.') + '  ' + (navigator.userAgent.match(/Version\/[\d.]+/) || [''])[0],
+        ];
+        document.getElementById('info').textContent = lines.join('\n');
+      }
+      run();
+      setTimeout(run, 500);
+      addEventListener('resize', run);
+    </script>
+  </body>
+</html>
