@@ -10,7 +10,7 @@ import {
 } from '../nutrition/targets.ts';
 import { useApp } from '../state/store.ts';
 import { C, F, S } from '../theme/theme.ts';
-import { Button, Chip, Field, Glass, Option, Screen, Segmented, tap } from '../ui/kit.tsx';
+import { Button, Chip, CloseButton, Field, Glass, Option, Screen, Segmented, tap } from '../ui/kit.tsx';
 import { Icon } from '../ui/icons.tsx';
 
 type Draft = Omit<Profile, 'age' | 'heightCm' | 'weightKg'> & { age: string; heightCm: string; weightKg: string; ft: string; inch: string; st: string; lb: string };
@@ -86,18 +86,21 @@ export default function Onboarding() {
 
   return (
     <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <Screen bottomPad={140}>
-        {step > 0 && (
-          <View style={styles.header}>
-            <Pressable onPress={back} hitSlop={12} style={styles.backBtn}><Icon name="left" color={C.textDim} /></Pressable>
+      <Screen
+        bottomPad={140}
+        floatingSpace={step > 0 ? 52 : 0}
+        floating={step > 0 ? (
+          <View style={[styles.header, { marginBottom: 0 }]}>
+            <Pressable onPress={back} hitSlop={12} style={styles.backBtn} accessibilityLabel="Back"><Icon name="left" color={C.textDim} /></Pressable>
             <View style={styles.dots}>
               {steps.slice(1).map((_, i) => (
                 <View key={i} style={[styles.dot, i < step && { backgroundColor: C.aurora, width: i === step - 1 ? 22 : 8 }]} />
               ))}
             </View>
-            <View style={{ width: 36 }} />
+            {edit ? <CloseButton onPress={() => router.back()} style={{ width: 36, height: 36 }} /> : <View style={{ width: 36 }} />}
           </View>
-        )}
+        ) : undefined}
+      >
 
         {current === 'welcome' && (
           <View style={{ minHeight: 520, justifyContent: 'center' }}>
@@ -286,7 +289,7 @@ export default function Onboarding() {
 
 const styles = StyleSheet.create({
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: S.xl },
-  backBtn: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(160,200,255,0.08)' },
+  backBtn: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(16,28,54,0.92)', borderWidth: 1, borderColor: C.glassBorder },
   dots: { flexDirection: 'row', gap: 6, alignItems: 'center' },
   dot: { width: 8, height: 8, borderRadius: 4, backgroundColor: 'rgba(160,200,255,0.18)' },
   unitRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6, gap: S.lg },

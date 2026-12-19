@@ -14,12 +14,16 @@
       /* Pin the page to the screen: nothing may make it wider than the phone,
          scroll the page itself, bounce, or zoom. Only the app's own lists scroll. */
       html, body {
-        position: fixed; inset: 0; width: 100%; height: 100%; margin: 0;
+        width: 100%; height: 100%; margin: 0;
         overflow: hidden; overscroll-behavior: none; background: #03060F;
         -webkit-text-size-adjust: 100%; text-size-adjust: 100%;
         touch-action: manipulation; -webkit-tap-highlight-color: transparent;
       }
-      #root { display: flex; width: 100%; height: 100%; flex: 1; overflow: hidden; }
+      /* The app fills the whole screen, edge to edge (height set by the script below). */
+      #root {
+        position: fixed; top: 0; left: 0; width: 100%; height: var(--app-h, 100%);
+        display: flex; flex: 1; overflow: hidden;
+      }
       /* iPhone paints autofilled boxes yellow; keep them on-theme. */
       input:-webkit-autofill, input:-webkit-autofill:focus, textarea:-webkit-autofill {
         -webkit-box-shadow: 0 0 0 1000px #121D33 inset !important;
@@ -38,6 +42,33 @@
           navigator.serviceWorker.register('__BASE__/sw.js', { scope: '__BASE__/' }).catch(function () {});
         });
       }
+      // iPhone fixes. (1) From the home screen, size the app to the whole
+      // screen so nothing is left empty at the bottom. (2) When the keyboard
+      // opens, Safari slides the page up and doesn't always slide it back,
+      // which hides the top and leaves a gap at the bottom; put it back.
+      (function () {
+        var standalone = navigator.standalone || (window.matchMedia && matchMedia('(display-mode: standalone)').matches);
+        function fit() {
+          var h = window.innerHeight;
+          if (standalone && screen && screen.height) {
+            var portrait = window.innerHeight >= window.innerWidth;
+            var full = portrait ? Math.max(screen.width, screen.height) : Math.min(screen.width, screen.height);
+            if (full > h && full - h < 160) h = full;
+          }
+          document.documentElement.style.setProperty('--app-h', h + 'px');
+        }
+        function typing() {
+          var el = document.activeElement;
+          return el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable);
+        }
+        function settle() { if (!typing() && (window.scrollY || window.scrollX)) window.scrollTo(0, 0); }
+        fit();
+        window.addEventListener('resize', fit);
+        window.addEventListener('orientationchange', function () { setTimeout(fit, 300); });
+        window.addEventListener('focusout', function () { setTimeout(settle, 60); setTimeout(settle, 400); });
+        window.addEventListener('scroll', function () { setTimeout(settle, 120); }, { passive: true });
+        if (window.visualViewport) window.visualViewport.addEventListener('resize', function () { setTimeout(settle, 60); });
+      })();
       // Ask the browser not to clear our data under storage pressure.
       if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(function () {});
     </script>

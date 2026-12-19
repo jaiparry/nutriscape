@@ -11,6 +11,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useIsFocused } from 'expo-router';
 import * as Haptics from 'expo-haptics';
 import { useScrollY } from '../theme/AuroraBackground.tsx';
+import { Icon } from './icons.tsx';
 import { C, F, R, S } from '../theme/theme.ts';
 
 const NATIVE = Platform.OS !== 'web';
@@ -22,25 +23,55 @@ export function tap(kind: 'light' | 'select' | 'success' = 'light') {
   else Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
 }
 
-/** Scrollable screen that drives the background parallax and respects safe areas. */
-export function Screen({ children, contentStyle, bottomPad = 110, ...rest }: ScrollViewProps & { children: ReactNode; contentStyle?: StyleProp<ViewStyle>; bottomPad?: number }) {
+/** Width to leave at the start of a header row for the pinned close button. */
+export const CLOSE_SPACE = 52;
+
+/** A round close (✕) button. Pinned in place by Screen's `onClose`; also usable inline. */
+export function CloseButton({ onPress, style }: { onPress: () => void; style?: StyleProp<ViewStyle> }) {
+  return (
+    <Pressable accessibilityRole="button" accessibilityLabel="Close" hitSlop={12} onPress={onPress}
+      style={({ pressed }) => [styles.closeBtn, pressed && { opacity: 0.6 }, style]}>
+      <Icon name="close" size={20} />
+    </Pressable>
+  );
+}
+
+/**
+ * Scrollable screen that drives the background parallax and respects safe areas.
+ * `onClose` pins a ✕ to the top-left that stays put while the content scrolls;
+ * `floating` pins any custom bar there instead (with `floatingSpace` pushing content below it).
+ */
+export function Screen({ children, contentStyle, bottomPad = 110, onClose, floating, floatingSpace = 0, ...rest }: ScrollViewProps & {
+  children: ReactNode; contentStyle?: StyleProp<ViewStyle>; bottomPad?: number;
+  onClose?: () => void; floating?: ReactNode; floatingSpace?: number;
+}) {
   const scrollY = useScrollY();
   const insets = useSafeAreaInsets();
   // Screens are transparent (so the aurora shows through), which means inactive
   // tab screens would show through too. Hide them while keeping their state.
   const focused = useIsFocused();
+  const bar = floating ?? (onClose ? <CloseButton onPress={onClose} /> : null);
   return (
+    <View style={[{ flex: 1 }, !focused && { display: 'none' }]}>
     <Animated.ScrollView
       {...rest}
-      style={[{ flex: 1 }, !focused && { display: 'none' }, rest.style]}
+      style={[{ flex: 1 }, rest.style]}
       onScroll={Animated.event([{ nativeEvent: { contentOffset: { y: scrollY } } }], { useNativeDriver: NATIVE })}
       scrollEventThrottle={16}
       showsVerticalScrollIndicator={false}
       keyboardShouldPersistTaps="handled"
-      contentContainerStyle={[{ paddingTop: insets.top + S.md, paddingBottom: insets.bottom + bottomPad, paddingHorizontal: S.lg, maxWidth: 680, width: '100%', alignSelf: 'center' }, contentStyle]}
+      contentContainerStyle={[{ paddingTop: insets.top + S.md + floatingSpace, paddingBottom: insets.bottom + bottomPad, paddingHorizontal: S.lg, maxWidth: 680, width: '100%', alignSelf: 'center' }, contentStyle]}
     >
       {children}
     </Animated.ScrollView>
+    {/* Keeps scrolled content from clashing with the clock and battery. */}
+    <View pointerEvents="none" style={[styles.statusShade, { height: insets.top }]} />
+    {bar && (
+      <View pointerEvents="box-none" style={[styles.floatBar, { top: insets.top + S.md }]}>
+        {bar}
+      </View>
+    )}
+    </View>
   );
 }
 
@@ -155,6 +186,9 @@ export function Divider({ style }: { style?: StyleProp<ViewStyle> }) {
 }
 
 const styles = StyleSheet.create({
+  closeBtn: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(16,28,54,0.92)', borderWidth: 1, borderColor: C.glassBorder },
+  statusShade: { position: 'absolute', top: 0, left: 0, right: 0, backgroundColor: 'rgba(3,6,15,0.78)' },
+  floatBar: { position: 'absolute', left: S.lg, right: S.lg, maxWidth: 680 - S.lg * 2, alignSelf: 'center' },
   glass: {
     backgroundColor: C.glass,
     borderRadius: R.lg,

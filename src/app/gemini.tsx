@@ -44,9 +44,9 @@ export default function GeminiSetup() {
   };
 
   return (
-    <Screen bottomPad={40}>
+    <Screen bottomPad={40} onClose={close}>
       <View style={styles.header}>
-        <Pressable hitSlop={12} onPress={close} style={styles.headerBtn} accessibilityLabel="Close"><Icon name="close" /></Pressable>
+        <View style={{ width: 40 }} />
         <Text style={[F.title, { flex: 1 }]}>Photo recognition</Text>
       </View>
       <Text style={[F.body, { color: C.textDim, marginTop: S.md }]}>

@@ -10,7 +10,7 @@ import { SUPPLEMENT_PRESETS } from '../nutrition/supplements.ts';
 import { uid, useApp } from '../state/store.ts';
 import { C, F, S } from '../theme/theme.ts';
 import { Icon } from '../ui/icons.tsx';
-import { Button, Chip, Field, Glass, Screen, SectionTitle } from '../ui/kit.tsx';
+import { Button, Chip, CLOSE_SPACE, Field, Glass, Screen, SectionTitle } from '../ui/kit.tsx';
 
 export default function SupplementEditor() {
   const { id } = useLocalSearchParams<{ id?: string }>();
@@ -54,7 +54,7 @@ export default function SupplementEditor() {
 
   if (!picked) {
     return (
-      <Screen bottomPad={40}>
+      <Screen bottomPad={40} onClose={() => router.back()}>
         <Header title="Add a supplement" />
         <Text style={[F.small, { marginBottom: S.lg }]}>Pick a common one to start from. You can edit every amount next.</Text>
         <Glass padded={false}>
@@ -74,7 +74,7 @@ export default function SupplementEditor() {
   }
 
   return (
-    <Screen bottomPad={40}>
+    <Screen bottomPad={40} onClose={() => router.back()}>
       <Header title={existing ? 'Edit supplement' : 'Your supplement'} />
       <Field label="Name" value={name} onChangeText={setName} placeholder="e.g. Vitamin D3" />
       <Field label="Doses per day" value={doses} onChangeText={setDoses} keyboardType="number-pad" suffix={dosesN === 1 ? 'dose' : 'doses'} />
@@ -120,9 +120,8 @@ export default function SupplementEditor() {
 
 function Header({ title }: { title: string }) {
   return (
-    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: S.md }}>
+    <View style={{ minHeight: 40, justifyContent: 'center', paddingLeft: CLOSE_SPACE, marginBottom: S.md }}>
       <Text style={F.title}>{title}</Text>
-      <Pressable accessibilityLabel="Close" onPress={() => router.back()} hitSlop={12} style={styles.close}><Icon name="close" size={20} color={C.textDim} /></Pressable>
     </View>
   );
 }

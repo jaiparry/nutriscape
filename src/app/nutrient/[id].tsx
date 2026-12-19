@@ -9,7 +9,7 @@ import { defaultServing } from '../../food/resolve.ts';
 import { categoryEmoji } from '../../food/db.ts';
 import { C, F, GROUP_GRADIENT, S, STATUS_COLOR, STATUS_LABEL } from '../../theme/theme.ts';
 import { Icon } from '../../ui/icons.tsx';
-import { Glass, Screen, SectionTitle } from '../../ui/kit.tsx';
+import { CLOSE_SPACE, Glass, Screen, SectionTitle } from '../../ui/kit.tsx';
 import { barStatus, NutrientBar } from '../../ui/NutrientBar.tsx';
 
 function Bullet({ children, color = C.aurora }: { children: React.ReactNode; color?: string }) {
@@ -67,12 +67,9 @@ export default function NutrientDetail() {
   const maxContributor = contributors[0]?.v || 1;
 
   return (
-    <Screen bottomPad={40}>
-      <View style={styles.top}>
+    <Screen bottomPad={40} onClose={() => (router.canGoBack() ? router.back() : router.replace('/'))}>
+      <View style={[styles.top, { minHeight: 40, paddingLeft: CLOSE_SPACE }]}>
         <Text style={[F.tiny, { color: g0 }]}>{group?.title}</Text>
-        <Pressable accessibilityLabel="Close" onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))} hitSlop={12} style={styles.close}>
-          <Icon name="close" size={20} color={C.textDim} />
-        </Pressable>
       </View>
       <Text style={[F.hero, { marginTop: S.xs }]}>{def.name}</Text>
       <Text style={[F.body, { color: C.textDim, marginTop: S.xs }]}>{def.tagline}</Text>

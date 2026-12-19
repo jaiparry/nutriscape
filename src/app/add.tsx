@@ -611,9 +611,9 @@ export default function AddScreen() {
 
   return (
     <View style={{ flex: 1 }}>
-      <Screen bottomPad={60}>
+      <Screen bottomPad={60} onClose={close}>
         <View style={styles.header}>
-          <Pressable hitSlop={12} onPress={() => close()} style={styles.headerBtn} accessibilityLabel="Close"><Icon name="close" /></Pressable>
+          <View style={{ width: 40 }} />
           <View style={{ flex: 1 }}>
             <Text style={F.title}>Add food</Text>
             <Text style={F.small}>{count ? `${count} added · ` : ''}for {friendlyDate(date)}</Text>

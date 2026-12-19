@@ -51,9 +51,9 @@ export default function EntryScreen() {
   });
 
   return (
-    <Screen bottomPad={40}>
+    <Screen bottomPad={40} onClose={() => router.back()}>
       <View style={styles.header}>
-        <Pressable hitSlop={12} onPress={() => router.back()} style={styles.headerBtn} accessibilityLabel="Close"><Icon name="close" /></Pressable>
+        <View style={{ width: 40 }} />
         <Text style={[F.title, { flex: 1 }]}>Edit food</Text>
         <Pressable hitSlop={12} onPress={remove} style={styles.headerBtn} accessibilityLabel="Delete"><Icon name="trash" color={C.over} size={20} /></Pressable>
       </View>
