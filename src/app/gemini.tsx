@@ -34,10 +34,10 @@ export default function GeminiSetup() {
     if (!k) return;
     setState({ kind: 'checking' });
     try {
-      const models = await availableModels(k);
+      const plan = await availableModels(k);
       setKey(k);
       tap('success');
-      setState({ kind: 'ok', text: `Working. Photos will use ${models[0]}.` });
+      setState({ kind: 'ok', text: `Working. Photos use ${plan.quick[0]} (fast), with ${plan.careful[0]} for “look more carefully”.` });
     } catch (e) {
       setState({ kind: 'error', text: describeError(e) });
     }
@@ -59,14 +59,14 @@ export default function GeminiSetup() {
           <Button title="Open aistudio.google.com" kind="ghost" small onPress={() => Linking.openURL(STUDIO)} style={{ marginTop: S.sm, alignSelf: 'flex-start' }} />
         </Step>
         <Step n={2} title="Tap “Create API key”">
-          <Text style={F.small}>If it asks for a project, let it create one. Then copy the key (it starts with “AIza”).</Text>
+          <Text style={F.small}>If it asks for a project, let it create one. Then copy the key.</Text>
         </Step>
         <Step n={3} title="Paste it here">
           <View style={{ marginTop: S.sm }}>
             <Field
               value={key}
               onChangeText={(t) => { setLocal(t); if (state.kind !== 'checking') setState({ kind: 'idle' }); }}
-              placeholder="AIza…"
+              placeholder="Paste your key"
               autoCapitalize="none"
               autoCorrect={false}
               secureTextEntry={state.kind === 'ok'}

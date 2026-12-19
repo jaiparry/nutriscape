@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { parseAnalysis, rankModels, GeminiFailure } from './gemini.ts';
+import { parseAnalysis, planModels, rankModels, GeminiFailure } from './gemini.ts';
 import { buildDb } from '../food/db.ts';
 import type { RawDb } from '../food/db.ts';
 import { resolveSeen } from '../food/resolve.ts';
@@ -61,4 +61,13 @@ test('unknown dishes fall back to Gemini’s own macro estimate, flagged', () =>
   assert.ok(r.food!.id.startsWith('ai:'));
   assert.equal(r.food!.per100.energy, 150);
   assert.ok(r.food!.estimated.includes('energy'));
+});
+
+test('quick mode uses Lite models first; careful mode uses full Flash', () => {
+  const ranked = rankModels(['gemini-3.8-flash', 'gemini-3.7-flash', 'gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-4-argon', 'gemini-3.1-flash-image', 'gemini-3.5-transcribe', 'gemini-flash-latest']
+    .map((n) => ({ name: `models/${n}`, supportedGenerationMethods: ['generateContent'] })));
+  assert.ok(!ranked.some((m) => /argon|image|transcribe/.test(m)));
+  const plan = planModels(ranked);
+  assert.deepEqual(plan.quick, ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-3.8-flash']);
+  assert.deepEqual(plan.careful, ['gemini-3.8-flash', 'gemini-3.7-flash', 'gemini-3.5-flash-lite']);
 });

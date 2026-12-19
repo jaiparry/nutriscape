@@ -423,13 +423,15 @@ function PhotoPanel({ ownFoods, snapOf, onLog, date }: { ownFoods: FoodRecord[];
 
   const reset = () => { run.current++; setUri(null); setItems(null); setDish(null); setAiNote(null); setError(null); setHint(''); setTyping(false); setBusy(false); };
 
-  const analyse = async (photo: string, note?: string) => {
+  const [careful, setCareful] = useState(false);
+  const analyse = async (photo: string, note?: string, slow = false) => {
     if (!key || !db) return;
     const id = ++run.current;
     setBusy(true);
+    setCareful(slow);
     setError(null);
     try {
-      const a = await analysePhoto(key, await photoForAi(photo), note);
+      const a = await analysePhoto(key, await photoForAi(photo), { hint: note, careful: slow });
       if (id !== run.current) return;
       setDish(a.dish);
       setAiNote(a.note ?? null);
@@ -505,7 +507,8 @@ function PhotoPanel({ ownFoods, snapOf, onLog, date }: { ownFoods: FoodRecord[];
         {busy && (
           <View style={styles.photoBusy}>
             <ActivityIndicator color={C.aurora} size="large" />
-            <Text style={[F.heading, { marginTop: S.sm }]}>Looking at your meal…</Text>
+            <Text style={[F.heading, { marginTop: S.sm }]}>{careful ? 'Looking carefully…' : 'Looking at your meal…'}</Text>
+            {careful && <Text style={[F.small, { marginTop: 4, textAlign: 'center', paddingHorizontal: S.xl }]}>The detailed model is slower on the free tier and can take up to a minute.</Text>}
           </View>
         )}
         <Pressable onPress={reset} style={styles.photoClose} accessibilityLabel="Remove photo"><Icon name="close" size={18} /></Pressable>
@@ -531,13 +534,16 @@ function PhotoPanel({ ownFoods, snapOf, onLog, date }: { ownFoods: FoodRecord[];
                 placeholderTextColor={C.textFaint}
                 selectionColor={C.aurora}
                 style={[styles.searchInput, { fontSize: 15 }]}
-                onSubmitEditing={() => hint.trim() && analyse(uri, hint)}
+                onSubmitEditing={() => hint.trim() && analyse(uri, hint, careful)}
                 returnKeyType="send"
               />
             </View>
-            <Button title="Retry" small kind="ghost" disabled={!hint.trim()} onPress={() => analyse(uri, hint)} style={{ height: 50 }} />
+            <Button title="Retry" small kind="ghost" disabled={!hint.trim()} onPress={() => analyse(uri, hint, careful)} style={{ height: 50 }} />
           </View>
-          {!typing && <Button title="Describe it myself instead" kind="quiet" small onPress={() => setTyping(true)} style={{ marginTop: S.sm }} />}
+          <View style={{ flexDirection: 'row', gap: S.sm, marginTop: S.sm }}>
+            <Button title="Look more carefully" kind="ghost" small onPress={() => analyse(uri, hint, true)} style={{ flex: 1 }} icon={<Icon name="search" size={16} color={C.text} />} />
+            {!typing && <Button title="Describe it myself" kind="quiet" small onPress={() => setTyping(true)} style={{ flex: 1 }} />}
+          </View>
         </>
       )}
 

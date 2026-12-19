@@ -116,31 +116,40 @@ export function parseAnalysis(text: string, model: string): PhotoAnalysis {
 
 interface ModelInfo { name: string; supportedGenerationMethods?: string[] }
 
-/** Rank the account's models: newest stable Flash first, then Flash-Lite, then anything else that can see images. */
+/**
+ * Rank the account's models: newest numbered Flash first, then Flash-Lite, then the
+ * rolling "flash-latest" aliases. Only known families are used: specialised models
+ * (image generation, speech, transcription, robotics) and unannounced codenames are skipped.
+ */
 export function rankModels(models: ModelInfo[]): string[] {
   const usable = models
     .filter((m) => m.supportedGenerationMethods?.includes('generateContent'))
     .map((m) => m.name.replace(/^models\//, ''))
-    .filter((n) => /^gemini-/.test(n) && !/(tts|image-generation|embedding|live|audio|robotics|computer-use|thinking-exp|learnlm|nano)/.test(n));
+    .filter((n) => /^gemini-(\d+(\.\d+)?-)?(flash|pro)(-lite)?(-latest|-preview(-\d\d-\d{4})?|-\d{3})?$/.test(n));
   const version = (n: string) => parseFloat(n.match(/gemini-(\d+(?:\.\d+)?)/)?.[1] ?? '0');
   const score = (n: string) =>
-    version(n) * 10 +
+    (/latest/.test(n) ? 20 : version(n) * 10) + // aliases rank as "fairly recent"
     (/flash/.test(n) ? 5 : 0) +
     (/lite/.test(n) ? -2 : 0) +
-    (/(preview|exp)/.test(n) ? -3 : 0) +
-    (/-\d{3}$|-\d{2}-\d{4}$/.test(n) ? -0.5 : 0) + // pinned snapshots: prefer the rolling alias
-    (/pro/.test(n) ? -4 : 0); // Pro has much lower free limits
+    (/preview/.test(n) ? -3 : 0) +
+    (/pro/.test(n) ? -8 : 0); // Pro has much lower free limits and is slower
   return usable.sort((a, b) => score(b) - score(a));
 }
 
-const FALLBACK_MODELS = ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.0-flash'];
-let modelCache: { key: string; models: string[] } | null = null;
+const FALLBACK = { quick: ['gemini-flash-lite-latest', 'gemini-flash-latest'], careful: ['gemini-flash-latest', 'gemini-flash-lite-latest'] };
+export interface ModelPlan { quick: string[]; careful: string[] }
+let modelCache: { key: string; plan: ModelPlan } | null = null;
 
-async function call(path: string, key: string, init?: RequestInit): Promise<Response> {
+async function call(path: string, key: string, init?: RequestInit, timeoutMs = 20000): Promise<Response> {
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), timeoutMs);
   try {
-    return await fetch(`${API}/${path}`, { ...init, headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key, ...(init?.headers ?? {}) } });
-  } catch {
+    return await fetch(`${API}/${path}`, { ...init, signal: ctl.signal, headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key, ...(init?.headers ?? {}) } });
+  } catch (e) {
+    if ((e as Error).name === 'AbortError') throw new GeminiFailure({ kind: 'other', message: 'Gemini took too long to answer.' });
     throw new GeminiFailure({ kind: 'network' });
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -153,38 +162,71 @@ async function errorFor(res: Response): Promise<GeminiFailure> {
   if (res.status === 400 && /api key/i.test(message)) return new GeminiFailure({ kind: 'bad-key' });
   if (res.status === 401 || res.status === 403) return new GeminiFailure({ kind: 'bad-key' });
   if (res.status === 429) return new GeminiFailure({ kind: 'rate-limit' });
+  if (res.status === 503) return new GeminiFailure({ kind: 'other', message: 'Gemini is very busy right now. Try again in a moment.' });
   return new GeminiFailure({ kind: 'other', message });
 }
 
-/** The models to try, best first. Also serves as a key check. */
-export async function availableModels(key: string): Promise<string[]> {
+/**
+ * Which models to try. On the free tier the Lite models answer in about a second,
+ * while full Flash can take 30–70 s or be "overloaded", so Lite is the default and
+ * Flash is kept for "look more carefully".
+ */
+export function planModels(ranked: string[]): ModelPlan {
+  if (!ranked.length) return FALLBACK;
+  const lites = ranked.filter((m) => /lite/.test(m));
+  const flashes = ranked.filter((m) => /flash/.test(m) && !/lite/.test(m));
+  return {
+    quick: [...new Set([...lites.slice(0, 2), ...flashes.slice(0, 1)])],
+    careful: [...new Set([...flashes.slice(0, 2), ...lites.slice(0, 1)])],
+  };
+}
+
+/** Works out the models to use. Also serves as the key check. */
+export async function availableModels(key: string): Promise<ModelPlan> {
   if (!key) throw new GeminiFailure({ kind: 'no-key' });
-  if (modelCache?.key === key) return modelCache.models;
+  if (modelCache?.key === key) return modelCache.plan;
   const res = await call('models?pageSize=200', key);
   if (!res.ok) throw await errorFor(res);
   const json = (await res.json()) as { models?: ModelInfo[] };
-  const ranked = rankModels(json.models ?? []);
-  const models = ranked.length ? ranked.slice(0, 4) : FALLBACK_MODELS;
-  modelCache = { key, models };
-  return models;
+  const plan = planModels(rankModels(json.models ?? []));
+  modelCache = { key, plan };
+  return plan;
 }
 
-export async function analysePhoto(key: string, base64Jpeg: string, hint?: string): Promise<PhotoAnalysis> {
-  const models = await availableModels(key);
-  const body = JSON.stringify({
-    contents: [{
-      role: 'user',
-      parts: [
-        { inline_data: { mime_type: 'image/jpeg', data: base64Jpeg } },
-        { text: hint?.trim() ? `${PROMPT}\n\nThe person adds: "${hint.trim()}"` : PROMPT },
-      ],
-    }],
-    generationConfig: { temperature: 0.2, responseMimeType: 'application/json', responseSchema: SCHEMA },
+/** Recognising food doesn't need long reasoning, which is the slow part: keep it short. */
+function thinkingFor(model: string, careful: boolean): Record<string, unknown> | undefined {
+  const v = parseFloat(model.match(/gemini-(\d+(?:\.\d+)?)/)?.[1] ?? '0');
+  if (v >= 3 || /latest/.test(model)) return { thinkingLevel: careful ? 'low' : /lite/.test(model) ? 'minimal' : 'low' };
+  if (v >= 2.5) return { thinkingBudget: careful ? 512 : 0 };
+  return undefined;
+}
+
+export async function analysePhoto(key: string, base64Jpeg: string, opts: { hint?: string; careful?: boolean } = {}): Promise<PhotoAnalysis> {
+  const plan = await availableModels(key);
+  const careful = !!opts.careful;
+  const prompt = opts.hint?.trim() ? `${PROMPT}\n\nThe person adds: "${opts.hint.trim()}"` : PROMPT;
+  const bodyFor = (model: string, thinking: boolean) => JSON.stringify({
+    contents: [{ role: 'user', parts: [{ inline_data: { mime_type: 'image/jpeg', data: base64Jpeg } }, { text: prompt }] }],
+    generationConfig: {
+      temperature: 0.2, responseMimeType: 'application/json', responseSchema: SCHEMA,
+      ...(thinking && thinkingFor(model, careful) ? { thinkingConfig: thinkingFor(model, careful) } : {}),
+    },
   });
   let last: GeminiFailure | null = null;
-  // Free-tier limits are per model, so a busy model falls through to the next one.
-  for (const model of models) {
-    const res = await call(`models/${model}:generateContent`, key, { method: 'POST', body });
+  // Limits and load are per model, so a busy model falls through to the next.
+  for (const model of careful ? plan.careful : plan.quick) {
+    const timeout = careful || !/lite/.test(model) ? 90000 : 25000;
+    let res = await call(`models/${model}:generateContent`, key, { method: 'POST', body: bodyFor(model, true) }, timeout).catch((e: GeminiFailure) => e);
+    if (res instanceof GeminiFailure) { last = res; if (res.detail.kind === 'network') throw res; continue; }
+    if (res.status === 400) {
+      // Some models reject a thinking setting; ask again without it.
+      const err = await errorFor(res.clone());
+      if (err.detail.kind === 'other' && /thinking/i.test(err.detail.message)) {
+        const retry = await call(`models/${model}:generateContent`, key, { method: 'POST', body: bodyFor(model, false) }, timeout).catch((e: GeminiFailure) => e);
+        if (retry instanceof GeminiFailure) { last = retry; continue; }
+        res = retry;
+      }
+    }
     if (!res.ok) {
       last = await errorFor(res);
       if (last.detail.kind === 'bad-key') throw last;
