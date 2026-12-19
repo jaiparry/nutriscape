@@ -9,7 +9,8 @@ import { BarcodeDetector as Ponyfill, prepareZXingModule } from 'barcode-detecto
 import { C, F, R, S } from '../theme/theme.ts';
 import { Button, Field } from './kit.tsx';
 
-type Detector = { detect: (source: HTMLVideoElement) => Promise<{ rawValue: string }[]> };
+type Source = HTMLVideoElement | HTMLCanvasElement | ImageBitmap;
+type Detector = { detect: (source: Source) => Promise<{ rawValue: string }[]> };
 const FORMATS = ['ean_13', 'ean_8', 'upc_a', 'upc_e'];
 let zxingReady = false;
 
@@ -25,6 +26,18 @@ function makeDetector(): Detector {
     zxingReady = true;
   }
   return new Ponyfill({ formats: FORMATS as never[] });
+}
+
+/** The middle of the frame (where the guide box is), scaled up for the decoder. */
+function centreCrop(video: HTMLVideoElement, canvas: HTMLCanvasElement): HTMLCanvasElement {
+  const w = video.videoWidth, h = video.videoHeight;
+  const cw = Math.round(w * 0.7), ch = Math.round(h * 0.45);
+  const scale = Math.min(2, 1600 / cw);
+  canvas.width = Math.round(cw * scale);
+  canvas.height = Math.round(ch * scale);
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  ctx?.drawImage(video, (w - cw) / 2, (h - ch) / 2, cw, ch, 0, 0, canvas.width, canvas.height);
+  return canvas;
 }
 
 type CamState = 'idle' | 'starting' | 'live' | 'denied' | 'unavailable';
@@ -48,9 +61,15 @@ export function BarcodeScanner({ onCode, busy }: { onCode: (code: string) => voi
     setCam('starting');
     try {
       stream.current = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } },
+        video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } },
         audio: false,
       });
+      // Keep refocusing as the phone moves, where the browser allows it.
+      const track = stream.current.getVideoTracks()[0];
+      const caps = (track?.getCapabilities?.() ?? {}) as { focusMode?: string[] };
+      if (caps.focusMode?.includes('continuous')) {
+        track.applyConstraints({ advanced: [{ focusMode: 'continuous' } as MediaTrackConstraintSet] }).catch(() => {});
+      }
       setCam('live');
     } catch (e) {
       setCam((e as Error).name === 'NotAllowedError' ? 'denied' : 'unavailable');
@@ -65,13 +84,17 @@ export function BarcodeScanner({ onCode, busy }: { onCode: (code: string) => voi
     video.srcObject = stream.current;
     video.play().catch(() => {});
     const detector = makeDetector();
+    const canvas = document.createElement('canvas');
     let alive = true;
+    let frame = 0;
     let timer: ReturnType<typeof setTimeout>;
     const tick = async () => {
       if (!alive) return;
       if (!busyRef.current && video.readyState >= 2) {
         try {
-          const found = await detector.detect(video);
+          // Alternate between the whole frame and an enlarged centre crop, which
+          // helps with small or distant barcodes.
+          const found = await detector.detect(frame++ % 2 ? centreCrop(video, canvas) : video);
           const code = found[0]?.rawValue;
           const now = Date.now();
           if (code && !(last.current?.code === code && now - last.current.at < 4000)) {
@@ -87,6 +110,30 @@ export function BarcodeScanner({ onCode, busy }: { onCode: (code: string) => voi
   }, [cam, onCode]);
 
   useEffect(() => stop, []);
+
+  // Fallback: a still photo from the iPhone's own camera (full autofocus and
+  // resolution) is the most reliable read when the live view struggles.
+  const [photoMsg, setPhotoMsg] = useState<string | null>(null);
+  const fromPhoto = () => {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = 'image/*';
+    input.setAttribute('capture', 'environment');
+    input.onchange = async () => {
+      const file = input.files?.[0];
+      if (!file) return;
+      setPhotoMsg('Reading barcode…');
+      try {
+        const bmp = await createImageBitmap(file);
+        const found = await makeDetector().detect(bmp);
+        if (found[0]?.rawValue) { setPhotoMsg(null); onCode(found[0].rawValue); }
+        else setPhotoMsg('No barcode found in that photo. Fill the frame with the barcode, hold steady and try again.');
+      } catch {
+        setPhotoMsg("Couldn't read that photo. Try again or type the number.");
+      }
+    };
+    input.click();
+  };
 
   return (
     <View>
@@ -116,6 +163,8 @@ export function BarcodeScanner({ onCode, busy }: { onCode: (code: string) => voi
           </View>
         )}
       </View>
+      <Button title="Won't scan? Take a photo of the barcode" kind="ghost" small onPress={fromPhoto} disabled={busy} style={{ marginTop: S.md }} />
+      {photoMsg && <Text style={[F.small, { textAlign: 'center', marginTop: S.sm }]}>{photoMsg}</Text>}
       <View style={{ flexDirection: 'row', gap: S.sm, alignItems: 'flex-end', marginTop: S.lg }}>
         <View style={{ flex: 1 }}>
           <Field
