@@ -11,7 +11,9 @@ import { analyseDish, analysePhoto, describeError } from '../ai/gemini.ts';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { categoryEmoji, toSnapshot } from '../food/db.ts';
 import type { FoodRecord } from '../food/db.ts';
-import { lookupBarcode } from '../food/off.ts';
+import { completeBranded, lookupBarcode, searchProducts } from '../food/off.ts';
+import type { BrandedLite } from '../food/off.ts';
+import { normalise } from '../food/search.ts';
 import { defaultServing, resolveMeal, resolveSeen, withFood } from '../food/resolve.ts';
 import type { Resolved } from '../food/resolve.ts';
 import { dateKey, MEALS, mealForTime, parseDateKey } from '../nutrition/totals.ts';
@@ -19,7 +21,7 @@ import type { FoodSnapshot, LogEntry, Meal } from '../nutrition/totals.ts';
 import { savePhoto } from '../state/photos';
 import { useApp } from '../state/store.ts';
 import { useDay } from '../state/useDay.ts';
-import { snapshotToRecord, useFoodDb } from '../state/useFoodDb.ts';
+import { snapshotToRecord, useBrands, useFoodDb } from '../state/useFoodDb.ts';
 import { C, F, R, S } from '../theme/theme.ts';
 import { BarcodeScanner } from '../ui/BarcodeScanner'; // .web.tsx on web
 import { FoodSheet, FoodVisual } from '../ui/FoodSheet.tsx';
@@ -132,6 +134,29 @@ function SearchPanel({ ownFoods, snapOf, onPick, onQuick, onLogMany, onBuild, da
   const favIds = useApp((s) => s.favourites);
   const [q, setQ] = useState(initialQuery);
   const dq = useDeferredValue(q.trim());
+  const brands = useBrands();
+  const live = useLiveProducts(dq);
+
+  // Branded products: the offline set first, then anything extra the live search found.
+  const branded = useMemo(() => {
+    if (dq.length < 2) return [];
+    const offline = brands ? brands.search(dq, 25) : [];
+    const ids = new Set<string>(offline.map((b) => b.id));
+    const words = normalise(dq).split(' ').filter((w) => w.length > 2);
+    const extra = (live.q === dq ? live.items : []).filter((b) => {
+      if (ids.has(b.id)) return false;
+      const text = normalise(`${b.brand ?? ''} ${b.name}`);
+      return words.some((w) => text.includes(w.replace(/s$/, '')));
+    });
+    return [...offline, ...extra].slice(0, 30) as BrandedLite[];
+  }, [brands, dq, live]);
+  const brandFirst = useMemo(() => {
+    if (!brands || !db) return false;
+    // A brand word that isn't also an everyday food word ("walkers" yes, "crisps" no).
+    return normalise(dq).split(' ').some((w) => w.length > 2 && brands.brandWords.has(w) && db.search(w, 1).length === 0);
+  }, [brands, db, dq]);
+  const pickBranded = (b: BrandedLite) => db && onPick(completeBranded(b, db));
+  const quickBranded = (b: BrandedLite) => { if (!db) return; const f = completeBranded(b, db); onQuick(f, usualGrams(f)); };
 
   const results = useMemo(() => {
     if (!db || dq.length < 2) return [];
@@ -172,13 +197,23 @@ function SearchPanel({ ownFoods, snapOf, onPick, onQuick, onLogMany, onBuild, da
           <Text style={[F.small, { marginTop: S.sm }]}>Loading the food database…</Text>
         </View>
       ) : dq.length >= 2 ? (
-        results.length ? (
+        results.length || branded.length || live.loading ? (
           <View style={{ marginTop: S.md }}>
-            <FoodList foods={results} onPick={(f) => onPick(f)} onQuick={onQuick} />
+            {brandFirst && <BrandSection items={branded} loading={live.loading} error={live.error} onPick={pickBranded} onQuick={quickBranded} />}
+            {results.length > 0 && (
+              <>
+                {branded.length > 0 && <Text style={[F.tiny, styles.listTitle]}>General foods</Text>}
+                <FoodList foods={branded.length ? results.slice(0, 12) : results} onPick={(f) => onPick(f)} onQuick={onQuick} />
+              </>
+            )}
+            {!brandFirst && <BrandSection items={branded} loading={live.loading} error={live.error} onPick={pickBranded} onQuick={quickBranded} />}
             <DishHelper key={dq} query={dq} found ownFoods={ownFoods} snapOf={snapOf} date={date} onLog={onLogMany} onBuild={onBuild} />
           </View>
         ) : (
-          <DishHelper key={dq} query={dq} found={false} ownFoods={ownFoods} snapOf={snapOf} date={date} onLog={onLogMany} onBuild={onBuild} />
+          <>
+            {live.error && <Text style={[F.small, { marginTop: S.md }]}>{live.error}</Text>}
+            <DishHelper key={dq} query={dq} found={false} ownFoods={ownFoods} snapOf={snapOf} date={date} onLog={onLogMany} onBuild={onBuild} />
+          </>
         )
       ) : (
         <>
@@ -211,6 +246,69 @@ function SearchPanel({ ownFoods, snapOf, onPick, onQuick, onLogMany, onBuild, da
           )}
         </>
       )}
+    </View>
+  );
+}
+
+// ── Branded products ───────────────────────────────────────────────────
+
+const liveCache = new Map<string, BrandedLite[]>();
+
+/** Searches Open Food Facts once typing pauses (it allows about 10 searches a minute). */
+function useLiveProducts(q: string): { q: string; items: BrandedLite[]; loading: boolean; error: string | null } {
+  const [state, setState] = useState<{ q: string; items: BrandedLite[]; loading: boolean; error: string | null }>({ q: '', items: [], loading: false, error: null });
+  useEffect(() => {
+    const key = q.toLowerCase();
+    if (q.length < 3) { setState({ q, items: [], loading: false, error: null }); return; }
+    const hit = liveCache.get(key);
+    if (hit) { setState({ q, items: hit, loading: false, error: null }); return; }
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) { setState({ q, items: [], loading: false, error: null }); return; }
+    const ctl = new AbortController();
+    setState((s) => ({ ...s, loading: true, error: null }));
+    const timer = setTimeout(() => {
+      searchProducts(q, ctl.signal)
+        .then((items) => { liveCache.set(key, items); setState({ q, items, loading: false, error: null }); })
+        .catch((e: Error) => {
+          if (ctl.signal.aborted) return;
+          setState({ q, items: [], loading: false, error: e.message === 'busy' ? 'The online product search is busy. Showing products saved in the app.' : 'Couldn’t reach the online product search. Showing products saved in the app.' });
+        });
+    }, 800);
+    return () => { clearTimeout(timer); ctl.abort(); };
+  }, [q]);
+  return state;
+}
+
+const liteSnap = (b: BrandedLite): FoodSnapshot => ({ id: b.id, name: b.name, brand: b.brand, per100: b.label, servings: b.servings, liquid: b.liquid, image: b.image, barcode: b.barcode });
+
+function BrandSection({ items, loading, error, onPick, onQuick }: {
+  items: BrandedLite[];
+  loading: boolean;
+  error: string | null;
+  onPick: (b: BrandedLite) => void;
+  onQuick: (b: BrandedLite) => void;
+}) {
+  if (!items.length && !loading) return error ? <Text style={[F.small, { marginTop: S.md }]}>{error}</Text> : null;
+  return (
+    <View>
+      <View style={[styles.listTitle, { flexDirection: 'row', alignItems: 'center', gap: S.sm }]}>
+        <Text style={F.tiny}>Brands & shop products</Text>
+        {loading && <ActivityIndicator size="small" color={C.aurora} />}
+      </View>
+      {items.length > 0 && (
+        <Glass padded={false}>
+          {items.map((b, i) => {
+            const f = liteSnap(b);
+            return (
+              <View key={b.id}>
+                {i > 0 && <View style={styles.sep} />}
+                <FoodRow food={f} detail={servingDetail(f)} onPress={() => onPick(b)} onQuick={() => onQuick(b)} />
+              </View>
+            );
+          })}
+        </Glass>
+      )}
+      {error && <Text style={[F.small, { marginTop: S.sm }]}>{error}</Text>}
+      <Text style={[F.small, { marginTop: S.sm }]}>From Open Food Facts. Labels list the basics; vitamins, minerals and amino acids are estimated from the closest everyday food and marked EST.</Text>
     </View>
   );
 }

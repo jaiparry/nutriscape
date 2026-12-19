@@ -114,3 +114,13 @@ test('status classification', () => {
   assert.equal(statusFor(t.energy.target!, t.energy), 'good');
   assert.equal(statusFor(t.energy.max! + 1, t.energy), 'over');
 });
+
+test('creatine adds water and gets its own target only when taken', () => {
+  const p = man;
+  const without = computeTargets(p);
+  const withC = computeTargets(p, { creatinePerDay: 5 });
+  assert.equal(withC.water.target! - without.water.target!, 500);
+  assert.equal(without.creatine.kind, 'info');
+  assert.equal(withC.creatine.kind, 'reach');
+  assert.equal(computeTargets(p, { creatinePerDay: 1 }).water.target, without.water.target);
+});

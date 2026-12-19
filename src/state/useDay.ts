@@ -11,7 +11,9 @@ const TRACKED = NUTRIENTS.filter((n) => !n.hidden && !n.sparseData).map((n) => n
 
 export function useTargets(): Record<string, Target> | null {
   const profile = useApp((s) => s.profile);
-  return useMemo(() => (profile ? computeTargets(profile) : null), [profile]);
+  const supplements = useApp((s) => s.supplements);
+  const creatinePerDay = supplements.reduce((a, x) => a + (x.active ? (x.perDose.creatine ?? 0) * x.dosesPerDay : 0), 0);
+  return useMemo(() => (profile ? computeTargets(profile, { creatinePerDay }) : null), [profile, creatinePerDay]);
 }
 
 export function useDay(date: string): { entries: LogEntry[]; totals: DayTotals; targets: Record<string, Target> | null } {

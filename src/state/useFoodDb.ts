@@ -1,6 +1,8 @@
 /** Loads the offline food database once (lazily) and shares it. */
 import { useEffect, useState } from 'react';
 import { getDbSync, loadDb } from '../food/db.ts';
+import { getBrandsSync, loadBrands } from '../food/brands.ts';
+import type { BrandDb } from '../food/brands.ts';
 import type { FoodDb, FoodRecord } from '../food/db.ts';
 import type { FoodSnapshot } from '../nutrition/totals.ts';
 
@@ -13,6 +15,19 @@ export function useFoodDb(): FoodDb | null {
     return () => { live = false; };
   }, [db]);
   return db;
+}
+
+/** The offline UK branded products, loaded after the main database. */
+export function useBrands(): BrandDb | null {
+  const [b, setB] = useState<BrandDb | null>(getBrandsSync());
+  useEffect(() => {
+    if (b) return;
+    let live = true;
+    // Let the main database (needed first) load before this bigger, optional set.
+    loadDb().then(() => loadBrands()).then((d) => { if (live) setB(d); }).catch((e) => console.warn('Brands not loaded', e));
+    return () => { live = false; };
+  }, [b]);
+  return b;
 }
 
 /** Treat a saved food (custom or barcoded) like a database record so it can be searched and resolved. */

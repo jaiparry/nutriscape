@@ -161,7 +161,13 @@ function bySex<T>(p: Profile, male: T, female: T): T {
   return p.sex === 'male' ? male : female;
 }
 
-export function computeTargets(p: Profile): Record<string, Target> {
+/** Things outside the profile that change targets. */
+export interface TargetExtras {
+  /** Grams of creatine a day from supplements that are switched on. */
+  creatinePerDay?: number;
+}
+
+export function computeTargets(p: Profile, extras: TargetExtras = {}): Record<string, Target> {
   const t: Record<string, Target> = {};
   const e = energyTarget(p);
   const kcal = e.target;
@@ -312,7 +318,15 @@ export function computeTargets(p: Profile): Record<string, Target> {
     water += extra;
     if (extra > 0) waterWhy.push(`+${extra} ml a day to replace sweat from about ${p.trainingHoursPerWeek} h of training a week.`);
   }
+  const creatine = extras.creatinePerDay ?? 0;
+  if (creatine >= 2) {
+    water += 500;
+    waterWhy.push('+500 ml because you take creatine, which pulls extra water into your muscles. There is no official figure for this: it’s a common, cautious allowance. Studies haven’t found creatine dehydrates people.');
+  }
   t.water = { kind: 'reach', target: water, source: 'EFSA adequate intake (total water)', why: waterWhy };
+  t.creatine = creatine > 0
+    ? { kind: 'reach', target: 3, source: 'ISSN position stand: 3–5 g a day', why: ['Counts creatine from your supplements. 3 g a day keeps muscle stores full; 5 g gets there a bit faster.'] }
+    : { kind: 'info', source: 'Not essential: your body makes about 1 g a day' };
   t.caffeine = { kind: 'limit', max: pregnant || feeding ? 200 : 400, source: pregnant || feeding ? 'NHS: 200 mg in pregnancy' : 'EFSA: 400 mg/day is safe for adults' };
   t.alcohol = { kind: 'limit', max: pregnant ? 0 : 16, source: pregnant ? 'UK CMO: no alcohol in pregnancy is safest' : 'UK CMO: max 14 units (112 g) a week ≈ 16 g a day', why: pregnant ? undefined : ['Judged over the week, not each day; see Trends.'] };
 

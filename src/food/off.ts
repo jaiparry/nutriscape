@@ -150,11 +150,19 @@ export function fillFromDonor(label: Record<string, number>, donor: FoodRecord |
   return { per100, estimated };
 }
 
+/** "2 biscuits (25 g)" stays descriptive; "30g", "1 serving (30 g)" or "100 portion" become "Serving (30 g)". */
+export function servingLabel(text: string | undefined, sq: number, unit: string): string {
+  let desc = (text ?? '').replace(/\(.*?\)/g, ' ').replace(/\d+(?:[.,]\d+)?\s*(kg|g|ml|cl|l)\b/gi, ' ');
+  desc = desc.replace(/\b(serving|servings|portion|portions|per|approx\.?|about|of|e)\b/gi, ' ').replace(/\s+/g, ' ').trim();
+  if (!/[a-z]{3,}/i.test(desc)) return `Serving (${+sq.toFixed(1)} ${unit})`;
+  return `${desc[0].toUpperCase()}${desc.slice(1)} (${+sq.toFixed(1)} ${unit})`.slice(0, 48);
+}
+
 function servingsOf(p: OffProduct, liquid: boolean): Serving[] {
   const out: Serving[] = [];
   const unit = liquid ? 'ml' : 'g';
   const sq = num(p.serving_quantity);
-  if (sq && sq > 0 && sq < 2000) out.push({ label: p.serving_size ? `Serving (${p.serving_size.replace(/\s+/g, ' ').trim()})` : `Serving (${sq} ${unit})`, grams: sq });
+  if (sq && sq > 0 && sq < 2000) out.push({ label: servingLabel(p.serving_size, sq, unit), grams: sq });
   const pq = num(p.product_quantity);
   if (pq && pq > 0 && pq <= 1500 && pq !== sq) out.push({ label: `Whole pack (${pq} ${unit})`, grams: pq });
   if (pq && pq > 1 && pq <= 1500 && sq && pq / sq >= 3) out.push({ label: `Half pack (${Math.round(pq / 2)} ${unit})`, grams: Math.round(pq / 2) });
@@ -169,28 +177,77 @@ function isLiquid(p: OffProduct, tags: string[]): boolean {
   return /\d\s*(ml|cl|l)\b/i.test(q) && !/\d\s*(g|kg)\b/i.test(q);
 }
 
-export function productToFood(p: OffProduct, db: FoodDb): FoodSnapshot | null {
+/**
+ * A branded product with only what its label says. Cheap to search and list;
+ * the rest of its nutrients are estimated when it's picked (completeBranded).
+ */
+export interface BrandedLite {
+  id: string;
+  barcode: string;
+  name: string;
+  brand?: string;
+  label: Record<string, number>;
+  servings: Serving[];
+  liquid?: boolean;
+  image?: string;
+  tags: string[];
+}
+
+const tidy = (s: string) => s.replace(/\s+/g, ' ').trim();
+
+export function liteFromProduct(p: OffProduct): BrandedLite | null {
   const label = labelValues(p);
-  if (!label) return null;
-  const name = (p.product_name_en || p.product_name || 'Unnamed product').trim();
-  const brand = p.brands?.split(',')[0]?.trim() || undefined;
+  if (!label || !p.code) return null;
+  const name = tidy(p.product_name_en || p.product_name || '');
+  if (!name) return null;
   const tags = p.categories_tags ?? [];
   const liquid = isLiquid(p, tags);
-  const donor = findDonor(name, tags, label, db);
-  const { per100, estimated } = fillFromDonor(label, donor, db.keys);
   return {
     id: `off:${p.code}`,
     barcode: p.code,
     name,
-    brand,
+    brand: tidy(p.brands?.split(',')[0] ?? '') || undefined,
+    label,
+    servings: servingsOf(p, liquid),
+    liquid: liquid || undefined,
+    image: p.image_front_small_url || p.image_front_url || undefined,
+    tags,
+  };
+}
+
+export function completeBranded(b: BrandedLite, db: FoodDb): FoodSnapshot {
+  const donor = findDonor(b.name, b.tags, b.label, db);
+  const { per100, estimated } = fillFromDonor(b.label, donor, db.keys);
+  return {
+    id: b.id,
+    barcode: b.barcode,
+    name: b.name,
+    brand: b.brand,
     per100,
     estimated: estimated.length ? estimated : undefined,
     estimatedFrom: donor && estimated.length ? donor.name : undefined,
-    servings: servingsOf(p, liquid),
-    liquid: liquid || undefined,
-    image: p.image_front_small_url || p.image_front_url,
+    servings: b.servings,
+    liquid: b.liquid,
+    image: b.image,
     category: donor?.category,
   };
+}
+
+export function productToFood(p: OffProduct, db: FoodDb): FoodSnapshot | null {
+  const lite = liteFromProduct(p);
+  return lite ? completeBranded(lite, db) : null;
+}
+
+/** Live search of UK products on Open Food Facts, for anything not in the offline set. */
+export async function searchProducts(query: string, signal?: AbortSignal): Promise<BrandedLite[]> {
+  const params = new URLSearchParams({
+    search_terms: query, search_simple: '1', action: 'process', json: '1', page_size: '30',
+    tagtype_0: 'countries', tag_contains_0: 'contains', tag_0: 'united-kingdom', fields: FIELDS_PARAM,
+  });
+  const res = await fetch(`https://world.openfoodfacts.org/cgi/search.pl?${params}`, { signal, headers: { Accept: 'application/json' } });
+  if (!res.ok) throw new Error(res.status === 429 || res.status === 503 ? 'busy' : `status ${res.status}`);
+  const json = (await res.json()) as { products?: OffProduct[] };
+  return (json.products ?? []).map(liteFromProduct).filter((x): x is BrandedLite => !!x);
 }
 
 export type LookupResult =

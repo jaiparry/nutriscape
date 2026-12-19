@@ -194,6 +194,9 @@ export default function You() {
       <Text style={[F.small, { fontSize: 12, marginTop: S.xl, textAlign: 'center', color: C.textFaint }]}>
         Targets are based on UK Dietary Reference Values (COMA/SACN), EFSA, NHS and WHO guidance. Nutriscape is for general wellbeing, not medical advice. If you have a medical condition, check your targets with your GP or a dietitian.
       </Text>
+      <Text style={[F.small, { fontSize: 12, marginTop: S.sm, textAlign: 'center', color: C.textFaint }]}>
+        Food data: USDA FoodData Central. Branded products and barcodes: Open Food Facts, available under the Open Database Licence.
+      </Text>
     </Screen>
   );
 }

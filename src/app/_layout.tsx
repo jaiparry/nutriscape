@@ -1,9 +1,11 @@
-import React, { useRef } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { Animated, View } from 'react-native';
 import { DarkTheme, Stack, ThemeProvider } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { AuroraBackground, ScrollContext } from '../theme/AuroraBackground.tsx';
 import { C } from '../theme/theme.ts';
+import { loadDb } from '../food/db.ts';
+import { loadBrands } from '../food/brands.ts';
 import { SafeAreaFix } from '../ui/SafeAreaFix';
 
 const theme = {
@@ -12,6 +14,11 @@ const theme = {
 };
 
 export default function RootLayout() {
+  // Get the food data ready in the background so the Add screen opens instantly.
+  useEffect(() => {
+    const t = setTimeout(() => { loadDb().then(() => loadBrands()).catch(() => {}); }, 2500);
+    return () => clearTimeout(t);
+  }, []);
   const scrollY = useRef(new Animated.Value(0)).current;
   return (
     <SafeAreaFix>

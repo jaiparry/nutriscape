@@ -26,5 +26,6 @@ export const SUPPLEMENT_PRESETS: { name: string; perDose: NutrientAmounts; note?
   { name: 'Folic acid 400 µg', perDose: { folate: 400 }, note: 'Advised for anyone who could become pregnant.' },
   { name: 'Calcium 600 mg + vitamin D 10 µg', perDose: { calcium: 600, vitD: 10 } },
   { name: 'Iodine 150 µg', perDose: { iodine: 150 } },
+  { name: 'Creatine monohydrate 5 g', perDose: { creatine: 5 }, note: 'Adds 500 ml to your water target while it’s switched on.' },
   { name: 'Whey protein (1 scoop, 30 g)', perDose: { energy: 120, protein: 24, carbs: 2, sugars: 2, fat: 1.5, calcium: 130, leucine: 2600 }, note: 'Better logged as food if amounts vary.' },
 ];

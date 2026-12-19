@@ -526,6 +526,15 @@ export const NUTRIENTS: NutrientDef[] = [
     foods: ['Coffee (80–200 mg a cup)', 'Energy drinks, pre-workout', 'Tea (around 50 mg), cola, dark chocolate'],
   }),
   N({
+    id: 'creatine', name: 'Creatine', unit: 'g', group: 'other',
+    tagline: 'Fuels short, hard efforts like lifting and sprints.',
+    roles: ['Recycles ATP, the energy your muscles use for the first few seconds of hard effort.', 'Over weeks, helps you do a little more work per set, which adds up to more strength and muscle.', 'Pulls water into muscle cells, so expect 1–2 kg on the scale in the first weeks. That is water, not fat.'],
+    low: 'Your body makes about 1 g a day and meat and fish add up to about 1 g more, so there is no deficiency. Vegetarians and vegans have lower stores and tend to respond most to supplements.',
+    high: 'Doses of 3–5 g a day are among the most studied supplements, with no harm found in healthy people. Big “loading” doses can upset your stomach. If you have kidney problems, ask your GP first.',
+    foods: ['Supplements: 3–5 g of creatine monohydrate a day', 'Beef, pork (about 0.4–0.5 g per 100 g raw)', 'Herring, salmon, tuna'],
+    notes: ['Only creatine from supplements is counted. Food databases don’t list it, and cooking destroys some of it.', 'Timing doesn’t matter much: taking it every day does.'],
+  }),
+  N({
     id: 'alcohol', name: 'Alcohol', unit: 'g', group: 'other',
     tagline: 'Adds calories and gets in the way of recovery.',
     roles: ['Provides 7 kcal per gram with no nutrients.'],
