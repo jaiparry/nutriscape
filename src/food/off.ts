@@ -11,7 +11,7 @@ import type { FoodSnapshot, Serving } from '../nutrition/totals.ts';
 import type { FoodDb, FoodRecord } from './db.ts';
 
 /** OFF field → [our id, multiplier from OFF's grams-per-100g]. */
-const FIELDS: [string, string, number][] = [
+export const FIELDS: [string, string, number][] = [
   ['proteins', 'protein', 1], ['carbohydrates', 'carbs', 1], ['fiber', 'fibre', 1], ['sugars', 'sugars', 1],
   ['added-sugars', 'freeSugars', 1], ['fat', 'fat', 1], ['saturated-fat', 'satFat', 1],
   ['monounsaturated-fat', 'monoFat', 1], ['polyunsaturated-fat', 'polyFat', 1], ['trans-fat', 'transFat', 1],
@@ -256,7 +256,7 @@ export type LookupResult =
   | { status: 'not-found' }
   | { status: 'error'; message: string };
 
-const FIELDS_PARAM = 'code,product_name,product_name_en,brands,quantity,product_quantity,serving_size,serving_quantity,nutriments,image_front_small_url,image_front_url,categories_tags';
+export const FIELDS_PARAM = 'code,product_name,product_name_en,brands,quantity,product_quantity,serving_size,serving_quantity,nutriments,image_front_small_url,image_front_url,categories_tags';
 
 export async function lookupBarcode(code: string, db: FoodDb, signal?: AbortSignal): Promise<LookupResult> {
   const clean = code.replace(/\D/g, '');

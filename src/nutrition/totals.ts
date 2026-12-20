@@ -59,6 +59,8 @@ export interface Supplement {
   active: boolean;
   /** 'training': counted only on training days (e.g. electrolytes). Default: every day. */
   when?: 'daily' | 'training';
+  /** Units the amounts were typed in, where different from the stored unit (e.g. vitD: 'iu'). Display only: perDose is always in stored units. */
+  units?: Record<string, string>;
 }
 
 /**

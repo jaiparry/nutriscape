@@ -206,5 +206,6 @@ const styles = StyleSheet.create({
   radio: { width: 20, height: 20, borderRadius: 10, borderWidth: 2, borderColor: C.textFaint, alignItems: 'center', justifyContent: 'center' },
   radioDot: { width: 10, height: 10, borderRadius: 5, backgroundColor: C.aurora },
   field: { flexDirection: 'row', alignItems: 'center', backgroundColor: 'rgba(18,30,56,0.82)', borderRadius: R.sm, borderWidth: 1, borderColor: C.glassBorder, paddingHorizontal: S.md },
-  fieldInput: { flex: 1, color: C.text, fontSize: 17, paddingVertical: 12, ...(Platform.OS === 'web' ? ({ outlineStyle: 'none' } as object) : {}) },
+  // minWidth 0: a web <input> otherwise won't shrink below its built-in width (about 20 characters), which pushed narrow fields past the edge.
+  fieldInput: { flex: 1, minWidth: 0, color: C.text, fontSize: 17, paddingVertical: 12, ...(Platform.OS === 'web' ? ({ outlineStyle: 'none' } as object) : {}) },
 });

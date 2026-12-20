@@ -21,10 +21,15 @@
         -webkit-text-size-adjust: 100%; text-size-adjust: 100%;
         touch-action: manipulation; -webkit-tap-highlight-color: transparent;
       }
-      /* The app fills the whole screen, edge to edge (height set by the script below). */
+      /* The app fills the whole screen, edge to edge (top and height set by the
+         script below: while typing, just the part of the screen above the keyboard). */
       #root {
-        position: fixed; top: 0; left: 0; width: 100%; height: var(--app-h, 100%);
+        position: fixed; top: var(--app-top, 0px); left: 0; width: 100%; height: var(--app-h, 100%);
         display: flex; flex: 1; overflow: hidden;
+      }
+      /* Pop-up sheets live outside #root; give them the same visible area. */
+      body > div:not(#root) [aria-modal="true"] {
+        top: var(--app-top, 0px) !important; bottom: auto !important; height: var(--app-h, 100%) !important;
       }
       /* iPhone paints autofilled boxes yellow; keep them on-theme. */
       input:-webkit-autofill, input:-webkit-autofill:focus, textarea:-webkit-autofill {
@@ -45,37 +50,70 @@
         });
       }
       // iPhone fixes. (1) From the home screen, size the app to the whole
-      // screen so nothing is left empty at the bottom. (2) When the keyboard
-      // opens, Safari slides the page up and doesn't always slide it back,
-      // which hides the top and leaves a gap at the bottom; put it back.
+      // screen so nothing is left empty at the bottom. (2) While the keyboard is
+      // open, fit the app to the part of the screen above it. (3) When it closes,
+      // put everything back (Safari doesn't always slide the page back itself).
       (function () {
-        // Size to what the browser actually shows. (Forcing the full screen
-        // height made iPhone cut off the bottom of the app, tab bar included.)
+        var vv = window.visualViewport;
         function typing() {
           var el = document.activeElement;
           return el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable);
         }
         function settle() { if (!typing() && (window.scrollY || window.scrollX)) window.scrollTo(0, 0); }
-        // While typing, iPhone slides the page up to make room for the keyboard,
-        // which pushed the header under the clock. Instead, fit the app to the part
-        // of the screen above the keyboard and let its own scrolling do the rest.
-        var vv = window.visualViewport;
-        function fitKeyboard() {
-          var root = document.getElementById('root');
-          var open = vv && typing() && vv.height < window.innerHeight - 80;
-          if (root) root.style.top = open ? vv.offsetTop + 'px' : '0px';
-          document.documentElement.style.setProperty('--app-h', (open ? vv.height : window.innerHeight) + 'px');
+        // Safari reports the part you can see above the keyboard as visualViewport:
+        // its height, and offsetTop = how far it has slid the view up to show the
+        // field. Put the app exactly there. (Forcing the full screen height when
+        // not typing made iPhone cut off the bottom of the app, tab bar included.)
+        var lastH = -1, lastTop = -1, still = 0, revealed = true, raf = 0;
+        function fit() {
+          var open = !!(vv && typing());
+          var h = Math.round(open ? vv.height : window.innerHeight);
+          var top = open ? Math.max(0, Math.round(vv.offsetTop)) : 0;
+          if (h !== lastH || top !== lastTop) {
+            var de = document.documentElement.style;
+            de.setProperty('--app-h', h + 'px');
+            de.setProperty('--app-top', top + 'px');
+            lastH = h; lastTop = top; still = 0;
+          } else still++;
+          return open;
         }
-        var fit = fitKeyboard;
+        // iPhone doesn't send an event for every step of the keyboard sliding in
+        // or of Safari moving the view (a missed one left a black gap above the
+        // keyboard), so while typing, re-check every frame. It's two numbers.
+        function loop() {
+          raf = 0;
+          if (!fit()) return;
+          if (!revealed && still >= 6) { revealed = true; reveal(); }
+          raf = requestAnimationFrame(loop);
+        }
+        function start() { revealed = false; still = 0; if (!raf) raf = requestAnimationFrame(loop); }
+        // Once the keyboard has settled, scroll the app's own list so the field
+        // you tapped sits just above the keyboard. Everything above it stays in
+        // view, and Safari has no reason to slide the page again as you type.
+        function reveal() {
+          var el = document.activeElement;
+          if (!el || !typing()) return;
+          var box = el.closest('[aria-modal="true"]') || document.getElementById('root');
+          if (!box) return;
+          var r = el.getBoundingClientRect(), b = box.getBoundingClientRect();
+          var bottom = b.bottom - 16, top = b.top + 100; // clear of the clock and the close button
+          var delta = r.bottom > bottom ? r.bottom - bottom : r.top < top ? r.top - top : 0;
+          if (!delta) return;
+          for (var sc = el.parentElement; sc && sc !== box.parentElement; sc = sc.parentElement) {
+            var oy = getComputedStyle(sc).overflowY;
+            if ((oy === 'auto' || oy === 'scroll') && sc.scrollHeight > sc.clientHeight) { sc.scrollTop += delta; return; }
+          }
+        }
         fit();
         window.addEventListener('resize', fit);
         window.addEventListener('orientationchange', function () { setTimeout(fit, 300); });
-        window.addEventListener('focusin', function () { setTimeout(fit, 50); setTimeout(fit, 350); });
+        window.addEventListener('focusin', function () { if (typing()) start(); });
         window.addEventListener('focusout', function () { setTimeout(function () { settle(); fit(); }, 60); setTimeout(function () { settle(); fit(); }, 400); });
         window.addEventListener('scroll', function () { setTimeout(settle, 120); }, { passive: true });
         if (vv) {
-          vv.addEventListener('resize', function () { fit(); setTimeout(settle, 60); });
-          vv.addEventListener('scroll', fit);
+          var onVv = function () { if (typing()) start(); else { fit(); setTimeout(settle, 60); } };
+          vv.addEventListener('resize', onVv);
+          vv.addEventListener('scroll', onVv);
         }
       })();
       // A home-screen app resumes from memory instead of reloading, so it can sit on

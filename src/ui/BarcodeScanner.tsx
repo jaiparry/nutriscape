@@ -10,7 +10,7 @@ import { Button, Field } from './kit.tsx';
 
 const WEB_CAN_SCAN = Platform.OS !== 'web' || (typeof window !== 'undefined' && 'BarcodeDetector' in window);
 
-export function BarcodeScanner({ onCode, busy }: { onCode: (code: string) => void; busy?: boolean }) {
+export function BarcodeScanner({ onCode, busy, intro }: { onCode: (code: string) => void; busy?: boolean; intro?: string }) {
   const [perm, requestPerm] = useCameraPermissions();
   const [manual, setManual] = useState('');
   const last = useRef<{ code: string; at: number } | null>(null);
@@ -40,7 +40,7 @@ export function BarcodeScanner({ onCode, busy }: { onCode: (code: string) => voi
         ) : (
           <View style={[styles.cam, { alignItems: 'center', justifyContent: 'center', padding: S.xl }]}>
             <Text style={[F.body, { textAlign: 'center', marginBottom: S.lg }]}>
-              {perm && !perm.canAskAgain ? 'Camera access is off for Nutriscape. Turn it on in Settings, or type the number below.' : 'Scan packaged food to log it in seconds.'}
+              {perm && !perm.canAskAgain ? 'Camera access is off for Nutriscape. Turn it on in Settings, or type the number below.' : (intro ?? 'Scan packaged food to log it in seconds.')}
             </Text>
             {(!perm || perm.canAskAgain) && <Button title="Allow camera" onPress={requestPerm} />}
           </View>

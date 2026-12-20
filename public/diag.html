@@ -15,6 +15,9 @@
       .lab { position: absolute; bottom: 2px; left: 0; right: 0; text-align: center; font-size: 10px; font-weight: 700; color: #000; }
       #info { position: absolute; left: 50%; right: 4px; top: calc(env(safe-area-inset-top) + 70px); background: rgba(0,0,0,0.78); padding: 8px; border-radius: 8px; white-space: pre-wrap; font-size: 12px; }
       #back { position: absolute; left: 50%; right: 4px; top: calc(env(safe-area-inset-top) + 12px); z-index: 5; display: block; padding: 12px; text-align: center; background: #5CFFB0; color: #000; border-radius: 10px; font-weight: 700; text-decoration: none; }
+      #kb { position: absolute; left: 50%; right: 4px; top: 64%; box-sizing: border-box; padding: 12px; border-radius: 10px; border: 2px solid #5CFFB0; background: #121D33; color: #fff; font-size: 16px; }
+      #kbBox { position: fixed; left: 0; right: 0; display: none; box-sizing: border-box; border: 3px solid #5CFFB0; background: rgba(92,255,176,0.12); pointer-events: none; z-index: 4; }
+      #kbInfo { position: absolute; left: 8px; right: 8px; top: 50%; transform: translateY(-50%); background: rgba(0,0,0,0.8); padding: 8px; border-radius: 8px; white-space: pre-wrap; font-size: 12px; }
       #envp { position: fixed; top: 0; left: 0; width: 0; height: 0; visibility: hidden;
         padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
     </style>
@@ -28,6 +31,9 @@
     <div id="envp"></div>
     <a id="back" href="./">← Back to Nutriscape</a>
     <div id="info">Measuring…</div>
+    <!-- Keyboard check: the green frame is placed the same way the app places itself while typing. -->
+    <input id="kb" inputmode="decimal" placeholder="Tap to test the keyboard" />
+    <div id="kbBox"><div id="kbInfo"></div></div>
     <script>
       function px(el, prop) { return Math.round(parseFloat(getComputedStyle(el)[prop]) || 0); }
       function run() {
@@ -54,6 +60,21 @@
       run();
       setTimeout(run, 500);
       addEventListener('resize', run);
+      (function () {
+        var input = document.getElementById('kb'), box = document.getElementById('kbBox'), info = document.getElementById('kbInfo'), raf = 0;
+        function frame() {
+          var vv = window.visualViewport;
+          if (document.activeElement !== input || !vv) { box.style.display = 'none'; raf = 0; return; }
+          box.style.display = 'block';
+          box.style.top = Math.max(0, Math.round(vv.offsetTop)) + 'px';
+          box.style.height = Math.round(vv.height) + 'px';
+          info.textContent = 'The green frame should fill exactly the space above the keyboard. Screenshot this.\n\n' +
+            'visualViewport: ' + Math.round(vv.height) + ' (top ' + Math.round(vv.offsetTop) + ')\n' +
+            'innerHeight: ' + innerHeight + '  scrollY: ' + Math.round(scrollY);
+          raf = requestAnimationFrame(frame);
+        }
+        input.addEventListener('focus', function () { if (!raf) raf = requestAnimationFrame(frame); });
+      })();
     </script>
   </body>
 </html>

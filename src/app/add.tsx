@@ -6,8 +6,8 @@ import React, { useDeferredValue, useEffect, useMemo, useRef, useState } from 'r
 import { ActivityIndicator, Animated, Image, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import * as ImagePicker from 'expo-image-picker';
-import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import { analyseDish, analysePhoto, describeError } from '../ai/gemini.ts';
+import { photoForAi } from '../ai/photo.ts';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { categoryEmoji, toSnapshot } from '../food/db.ts';
 import type { FoodRecord } from '../food/db.ts';
@@ -599,14 +599,6 @@ function TypedMeal({ ownFoods, snapOf, onLog, placeholder, cta, date, initialTex
 }
 
 // ── Photo ──────────────────────────────────────────────────────────────
-
-/** Shrink the photo before sending: faster upload, and plenty of detail for recognition. */
-async function photoForAi(uri: string): Promise<string> {
-  const img = await ImageManipulator.manipulate(uri).resize({ width: 1024 }).renderAsync();
-  const out = await img.saveAsync({ compress: 0.8, format: SaveFormat.JPEG, base64: true });
-  if (!out.base64) throw new Error('Could not read the photo');
-  return out.base64.replace(/^data:image\/\w+;base64,/, '');
-}
 
 function PhotoPanel({ ownFoods, snapOf, onLog, date }: { ownFoods: FoodRecord[]; snapOf: SnapOf; onLog: (items: Item[], photo?: string) => void; date: string }) {
   const db = useFoodDb();

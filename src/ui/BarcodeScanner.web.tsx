@@ -42,7 +42,7 @@ function centreCrop(video: HTMLVideoElement, canvas: HTMLCanvasElement): HTMLCan
 
 type CamState = 'idle' | 'starting' | 'live' | 'denied' | 'unavailable';
 
-export function BarcodeScanner({ onCode, busy }: { onCode: (code: string) => void; busy?: boolean }) {
+export function BarcodeScanner({ onCode, busy, intro }: { onCode: (code: string) => void; busy?: boolean; intro?: string }) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const stream = useRef<MediaStream | null>(null);
   const busyRef = useRef(busy);
@@ -157,7 +157,7 @@ export function BarcodeScanner({ onCode, busy }: { onCode: (code: string) => voi
                 ? 'Camera access was blocked. On iPhone: Settings → Safari → Camera → Allow, then try again.'
                 : cam === 'unavailable'
                   ? 'No camera available here. Type the number under the barcode instead.'
-                  : 'Scan packaged food to log it in seconds.'}
+                  : (intro ?? 'Scan packaged food to log it in seconds.')}
             </Text>
             {cam !== 'unavailable' && <Button title={cam === 'starting' ? 'Starting camera…' : 'Start camera'} onPress={start} disabled={cam === 'starting'} />}
           </View>

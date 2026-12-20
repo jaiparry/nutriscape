@@ -202,12 +202,14 @@ function thinkingFor(model: string, careful: boolean): Record<string, unknown> |
 }
 
 /** Sends one request through the model plan, falling through busy models. */
-async function generate(key: string, parts: unknown[], careful: boolean, blockedMessage: string): Promise<PhotoAnalysis> {
+async function generate(key: string, parts: unknown[], careful: boolean, blockedMessage: string): Promise<PhotoAnalysis>;
+async function generate<T>(key: string, parts: unknown[], careful: boolean, blockedMessage: string, schema: object, parse: (text: string, model: string) => T): Promise<T>;
+async function generate(key: string, parts: unknown[], careful: boolean, blockedMessage: string, schema: object = SCHEMA, parse: (text: string, model: string) => unknown = parseAnalysis): Promise<unknown> {
   const plan = await availableModels(key);
   const bodyFor = (model: string, thinking: boolean) => JSON.stringify({
     contents: [{ role: 'user', parts }],
     generationConfig: {
-      temperature: 0.2, responseMimeType: 'application/json', responseSchema: SCHEMA,
+      temperature: 0.2, responseMimeType: 'application/json', responseSchema: schema,
       ...(thinking && thinkingFor(model, careful) ? { thinkingConfig: thinkingFor(model, careful) } : {}),
     },
   });
@@ -237,9 +239,14 @@ async function generate(key: string, parts: unknown[], careful: boolean, blocked
       last = new GeminiFailure({ kind: 'other', message: json?.promptFeedback?.blockReason ? blockedMessage : 'Gemini returned nothing. Try again.' });
       continue;
     }
-    return parseAnalysis(text, model);
+    return parse(text, model);
   }
   throw last ?? new GeminiFailure({ kind: 'other', message: 'No Gemini model was available.' });
+}
+
+/** For other kinds of request (e.g. reading a supplement label): same model plan and fallbacks, own answer format. */
+export function generateStructured<T>(key: string, parts: unknown[], opts: { careful?: boolean; blockedMessage: string; schema: object; parse: (text: string, model: string) => T }): Promise<T> {
+  return generate(key, parts, !!opts.careful, opts.blockedMessage, opts.schema, opts.parse);
 }
 
 export async function analysePhoto(key: string, base64Jpeg: string, opts: { hint?: string; careful?: boolean } = {}): Promise<PhotoAnalysis> {
