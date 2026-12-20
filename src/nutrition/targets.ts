@@ -324,9 +324,16 @@ export function computeTargets(p: Profile, extras: TargetExtras = {}): Record<st
     waterWhy.push('+500 ml because you take creatine, which pulls extra water into your muscles. There is no official figure for this: it’s a common, cautious allowance. Studies haven’t found creatine dehydrates people.');
   }
   t.water = { kind: 'reach', target: water, source: 'EFSA adequate intake (total water)', why: waterWhy };
-  t.creatine = creatine > 0
-    ? { kind: 'reach', target: 3, source: 'ISSN position stand: 3–5 g a day', why: ['Counts creatine from your supplements. 3 g a day keeps muscle stores full; 5 g gets there a bit faster.'] }
-    : { kind: 'info', source: 'Not essential: your body makes about 1 g a day' };
+  if (creatine > 0) {
+    // ISSN: 3–5 g a day maintains full stores; bigger, more muscular people may use up to ~0.1 g/kg.
+    const upper = Math.max(5, Math.round(kg * 0.1 * 2) / 2);
+    const creatineWhy = [`Counts creatine from your supplements. 3–5 g a day keeps muscle stores full; at your weight, up to about ${upper} g (0.1 g per kg) is also used by people who train hard.`];
+    if (creatine > upper * 1.3) creatineWhy.push(`You take ${+creatine.toFixed(1)} g, more than your muscles can store. The extra is simply passed in urine, so it costs money without adding benefit.`);
+    else if (creatine > 5) creatineWhy.push(`You take ${+creatine.toFixed(1)} g: above the standard dose but within the range used for your weight. Studies have found no harm at these doses in healthy people.`);
+    t.creatine = { kind: 'reach', target: 3, source: 'ISSN position stand on creatine', why: creatineWhy };
+  } else {
+    t.creatine = { kind: 'info', source: 'Not essential: your body makes about 1 g a day' };
+  }
   t.caffeine = { kind: 'limit', max: pregnant || feeding ? 200 : 400, source: pregnant || feeding ? 'NHS: 200 mg in pregnancy' : 'EFSA: 400 mg/day is safe for adults' };
   t.alcohol = { kind: 'limit', max: pregnant ? 0 : 16, source: pregnant ? 'UK CMO: no alcohol in pregnancy is safest' : 'UK CMO: max 14 units (112 g) a week ≈ 16 g a day', why: pregnant ? undefined : ['Judged over the week, not each day; see Trends.'] };
 

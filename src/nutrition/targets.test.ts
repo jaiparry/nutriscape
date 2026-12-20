@@ -124,3 +124,10 @@ test('creatine adds water and gets its own target only when taken', () => {
   assert.equal(withC.creatine.kind, 'reach');
   assert.equal(computeTargets(p, { creatinePerDay: 1 }).water.target, without.water.target);
 });
+
+test('creatine advice scales with body weight', () => {
+  const at = (g: number) => computeTargets(man, { creatinePerDay: g }).creatine.why!.join(' ');
+  assert.match(at(7.5), /within the range used for your weight/);
+  assert.match(at(20), /more than your muscles can store/);
+  assert.doesNotMatch(at(5), /You take/);
+});
