@@ -117,6 +117,30 @@ test('status classification', () => {
   assert.equal(statusFor(t.energy.max! + 1, t.energy), 'over');
 });
 
+test('macros: carbs ~50% (SACN), fat 20–35% (EFSA), energy band follows the goal', () => {
+  for (const p of [man, woman, { ...man, goal: 'lose' as const }]) {
+    const t = computeTargets(p);
+    const k = t.energy.target!;
+    const fatPct = (t.fat.target! * 9) / k;
+    assert.ok(fatPct >= 0.195 && fatPct <= 0.355, `fat ${fatPct}`);
+    assert.ok(Math.abs(t.protein.target! * 4 + t.carbs.target! * 4 + t.fat.target! * 9 - k) <= 12);
+  }
+  const mt = computeTargets(man);
+  assert.ok(Math.abs((mt.carbs.target! * 4) / mt.energy.target! - 0.5) < 0.01);
+  // Low protein would push fat over 35%, so carbs rise instead
+  const w = computeTargets(woman);
+  assert.ok((w.fat.target! * 9) / w.energy.target! <= 0.355);
+  assert.match(w.carbs.why!.join(' '), /35% maximum/);
+  const g = energyTarget(man);
+  const tg = computeTargets(man).energy;
+  assert.equal(tg.min, Math.round(g.tdee * 1.05));
+  assert.equal(tg.max, Math.round(g.tdee * 1.2));
+  const l = computeTargets({ ...man, goal: 'lose' }).energy;
+  const lt = energyTarget({ ...man, goal: 'lose' }).tdee;
+  assert.equal(l.min, Math.round(lt - 1100));
+  assert.equal(l.max, Math.round(lt - 550));
+});
+
 test('creatine gets its own target only when taken, and adds no unsourced water', () => {
   const p = man;
   const without = computeTargets(p);
@@ -159,6 +183,13 @@ test('muscle vs fat: waist or body fat decide, not BMI alone', () => {
   assert.equal(computeTargets(fat).vitD.target, 20);
   // Body fat % overrides waist
   assert.equal(computeTargets({ ...fat, bodyFatPct: 14 }).vitD.target, 10);
-  // Non-training, BMI over 30, no measurements: treated as likely fat
-  assert.equal(computeTargets({ ...lifter, training: 'none' as const, trainingHoursPerWeek: 0 }).vitD.target, 20);
+  // NICE NG246: below BMI 35 waist decides for everyone, so no measurement means 'unknown'
+  assert.equal(computeTargets({ ...lifter, training: 'none' as const, trainingHoursPerWeek: 0 }).vitD.target, 10);
+  // BMI 35+ (here 37) with no measurements: treated as likely fat; protein weight capped at BMI 30 (Weijs 2024)
+  const big = { ...lifter, weightKg: 120, training: 'none' as const, trainingHoursPerWeek: 0 };
+  assert.equal(computeTargets(big).vitD.target, 20);
+  assert.equal(referenceWeight(big), 30 * 1.8 * 1.8);
+  // Body fat thresholds: 30% men, 42% women (JCEM 2025)
+  assert.equal(computeTargets({ ...lifter, bodyFatPct: 29 }).vitD.target, 10);
+  assert.equal(computeTargets({ ...lifter, bodyFatPct: 31 }).vitD.target, 20);
 });

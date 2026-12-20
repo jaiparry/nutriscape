@@ -126,7 +126,8 @@ export type FatLevel = 'high' | 'normal' | 'unknown';
  */
 export function bodyFat(p: Pick<Profile, 'weightKg' | 'heightCm' | 'sex' | 'training' | 'trainingHoursPerWeek' | 'waistCm' | 'bodyFatPct'>): { level: FatLevel; basis: string } {
   if (p.bodyFatPct && p.bodyFatPct > 2 && p.bodyFatPct < 70) {
-    const high = p.bodyFatPct >= (p.sex === 'female' ? 35 : 25);
+    // Obesity by DXA body fat matched to health risk in NHANES: 30% men, 42% women (JCEM 2025).
+    const high = p.bodyFatPct >= (p.sex === 'female' ? 42 : 30);
     return { level: high ? 'high' : 'normal', basis: `body fat of ${p.bodyFatPct}%` };
   }
   if (p.waistCm && p.waistCm > 40 && p.waistCm < 250) {
@@ -135,18 +136,18 @@ export function bodyFat(p: Pick<Profile, 'weightKg' | 'heightCm' | 'sex' | 'trai
   }
   const b = bmi(p);
   if (b < 30) return { level: 'normal', basis: `BMI of ${b.toFixed(1)}` };
-  // Even very muscular natural lifters rarely exceed a BMI of about 35.
-  const muscular = b < 35 && (p.training === 'strength' || p.training === 'mixed') && p.trainingHoursPerWeek >= 3;
-  return { level: muscular ? 'unknown' : 'high', basis: `BMI of ${b.toFixed(1)}` };
+  // NICE NG246: below a BMI of 35, use waist-to-height alongside BMI, and interpret BMI with
+  // caution in people with high muscle mass. At 35 and above, BMI alone is taken as enough.
+  return { level: b < 35 ? 'unknown' : 'high', basis: `BMI of ${b.toFixed(1)}` };
 }
 
 export function referenceWeight(p: Pick<Profile, 'weightKg' | 'heightCm' | 'sex' | 'training' | 'trainingHoursPerWeek' | 'waistCm' | 'bodyFatPct'>): number {
   const b = bmi(p);
   // Only scale back when the extra weight is likely fat: muscle needs the protein.
+  // Weijs 2024 (Curr Opin Clin Nutr Metab Care): in obesity, use body weight up to a maximum of a BMI of 30.
   if (b <= 30 || bodyFat(p).level !== 'high') return p.weightKg;
   const m = p.heightCm / 100;
-  const at27 = 27 * m * m;
-  return at27 + 0.25 * (p.weightKg - at27);
+  return 30 * m * m;
 }
 
 /** Your training week, and optionally one day's sessions and steps. Without a day, targets are for your average day. */
@@ -294,7 +295,19 @@ export function computeTargets(p0: Profile, extras: TargetExtras = {}): Record<s
   const plantBased = p.diet === 'vegan' || p.diet === 'vegetarian';
 
   // ── Energy & macros ──
-  t.energy = { kind: 'range', target: kcal, min: Math.round(kcal * 0.92), max: Math.round(kcal * 1.08), source: act ? 'Henry equations (SACN 2011); activities from the 2024 Adult Compendium of Physical Activities' : 'Henry equations × measured activity levels (SACN 2011)', why: e.why };
+  // The on-target band follows the goal's own evidence:
+  //  gain: 5% (Helms 2023, smallest surplus tested) to 20% (Iraki 2019, top of range) above maintenance
+  //  lose: NHS safe rate of 0.5–1 kg a week at about 7,700 kcal per kg = 550–1,100 kcal a day under maintenance
+  //  maintain: within 5% either side (below the smallest surplus shown to change body composition)
+  const m = e.tdee;
+  const goalActive = p.lifeStage === 'none';
+  const [bandLo, bandHi] = goalActive && p.goal === 'gain' ? [m * 1.05, m * 1.2] : goalActive && p.goal === 'lose' ? [m - 1100, m - 550] : [kcal * 0.95, kcal * 1.05];
+  e.why.push(goalActive && p.goal === 'gain'
+    ? `On target between ${fmt(bandLo)} and ${fmt(bandHi)} kcal: 5% (the smallest surplus tested, Helms et al. 2023) to 20% (top of the range, Iraki et al. 2019) above maintenance.`
+    : goalActive && p.goal === 'lose'
+      ? `On target between ${fmt(bandLo)} and ${fmt(bandHi)} kcal: 550–1,100 kcal under maintenance, which matches the NHS safe rate of 0.5–1 kg a week (about 7,700 kcal per kg of body fat).`
+      : `On target within 5% either side (${fmt(bandLo)}–${fmt(bandHi)} kcal): beyond that you're in the range of a deliberate surplus or deficit. No guideline sets a daily range, and food labels themselves can legally be about 20% out (UK/EU tolerance guidance), so judge by your weekly average.`);
+  t.energy = { kind: 'range', target: kcal, min: Math.round(bandLo), max: Math.round(bandHi), source: act ? 'Henry equations (SACN 2011); activities from the 2024 Adult Compendium of Physical Activities' : 'Henry equations × measured activity levels (SACN 2011)', why: e.why };
 
   const ppk = proteinPerKg(p);
   let protein = ppk.target * kg;
@@ -304,19 +317,38 @@ export function computeTargets(p0: Profile, extras: TargetExtras = {}): Record<s
   if (feeding) { protein += 11; proteinWhy.push('+11 g while breastfeeding (UK RNI).'); }
   t.protein = { kind: 'reach', target: Math.round(protein), min: Math.round(0.75 * kg + (pregnant ? 6 : feeding ? 11 : 0)), source: 'UK RNI 0.75 g/kg minimum; ISSN for training', why: proteinWhy };
 
-  const fatTarget = (kcal * 0.3) / 9;
-  t.fat = { kind: 'range', target: Math.round(fatTarget), min: Math.round((kcal * 0.2) / 9), max: Math.round((kcal * 0.35) / 9), source: 'UK: no more than 35% of energy', why: ['About 30% of your calories, with a floor of 20% to support hormones and vitamin absorption.'] };
-
-  const carbFromRemainder = (kcal - protein * 4 - fatTarget * 9) / 4;
-  // ACSM: 5–7 g/kg on days of about an hour of endurance work, more for longer.
+  // Carbs: SACN 2015 population average of about 50% of energy, within EFSA's 45–60%.
+  // Fat: what's left, kept within EFSA's 20–35% (the UK also caps total fat at 35%).
+  // Protein comes first because it's set per kg (above).
+  const pct = (x: number) => Math.round((x / kcal) * 100);
+  let carbKcal = kcal * 0.5;
+  let fatKcal = kcal - protein * 4 - carbKcal;
+  const carbWhy = ['About 50% of your calories: the UK reference value (SACN 2015). Fat takes what is left after protein and carbs.'];
+  if (fatKcal < kcal * 0.2) {
+    fatKcal = kcal * 0.2;
+    carbKcal = kcal - protein * 4 - fatKcal;
+    carbWhy.push(`Lowered to ${pct(carbKcal)}% so fat stays at the 20% minimum (EFSA), because your protein is high.`);
+  } else if (fatKcal > kcal * 0.35) {
+    fatKcal = kcal * 0.35;
+    carbKcal = kcal - protein * 4 - fatKcal;
+    carbWhy.push(`Raised to ${pct(carbKcal)}% so fat stays under the 35% maximum (UK and EFSA).`);
+  }
+  // ACSM/Thomas et al. 2016: 5–7 g/kg on days of about an hour of exercise, 6–10 g/kg for 1–3 h of endurance work.
   const dayEndurance = e.day?.enduranceMinutes ?? 0;
   const perKgFloor = e.day ? (dayEndurance >= 150 ? 6 : dayEndurance >= 60 ? 5 : 0) : (p.training === 'endurance' && p.trainingHoursPerWeek >= 5 ? 5 : 0);
   const enduranceFloor = perKgFloor * p.weightKg;
-  const carbTarget = Math.max(carbFromRemainder, enduranceFloor, 130);
-  const carbWhy = ['The calories left after protein and fat, about half your energy.'];
-  if (e.day && e.day.training > 0) carbWhy.push('Higher on training days because your calories are higher: carbs are the main fuel for hard sessions.');
-  if (enduranceFloor > carbFromRemainder) carbWhy.push(`Raised to ${perKgFloor} g per kg to fuel ${e.day ? 'this day’s' : 'your'} endurance training.`);
-  t.carbs = { kind: 'range', target: Math.round(carbTarget), min: 130, max: Math.round(carbTarget * 1.2), source: 'SACN 2015 (~50% energy); 130 g brain-glucose floor', why: carbWhy };
+  if (enduranceFloor * 4 > carbKcal) {
+    carbKcal = enduranceFloor * 4;
+    fatKcal = Math.max(kcal - protein * 4 - carbKcal, kcal * 0.2);
+    carbWhy.push(`Raised to ${perKgFloor} g per kg to fuel ${e.day ? 'this day’s' : 'your'} endurance training (ACSM 2016).`);
+  }
+  if (e.day && e.day.training > 0) carbWhy.push('Higher on training days because your calories are higher.');
+  const carbTarget = Math.max(carbKcal / 4, 130);
+  const fatTarget = fatKcal / 9;
+  t.fat = { kind: 'range', target: Math.round(fatTarget), min: Math.round((kcal * 0.2) / 9), max: Math.round((kcal * 0.35) / 9), source: 'EFSA 2010: 20–35% of energy; UK: no more than 35%',
+    why: [`${pct(fatKcal)}% of your calories: what's left after protein and carbs, kept between EFSA's 20% minimum (for fat-soluble vitamins and essential fats) and the 35% maximum.`] };
+  t.carbs = { kind: 'range', target: Math.round(carbTarget), min: Math.round(Math.max((kcal * 0.45) / 4, 130)), max: Math.round(Math.max((kcal * 0.6) / 4, carbTarget)),
+    source: 'SACN 2015 (~50% of energy); EFSA 45–60%; 130 g minimum for the brain (IOM 2005)', why: carbWhy };
 
   t.fibre = { kind: 'reach', target: 30, min: 20, source: 'SACN 2015: 30 g/day for adults', why: p.age < 17 ? ['Teens aged 16 are advised 25 g; 30 g is a fine target too.'] : undefined };
   t.sugars = { kind: 'info', source: 'No UK limit on total sugars (naturally present sugars are fine)' };

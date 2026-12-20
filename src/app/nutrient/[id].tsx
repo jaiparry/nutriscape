@@ -81,9 +81,9 @@ export default function NutrientDetail() {
         </View>
         <NutrientBar def={def} amount={amount} target={t} supplementAmount={totals.supplements[id]} estimated={totals.estimated.has(id)} />
         <View style={styles.levels}>
-          {t?.min !== undefined && <Level label="Minimum" value={fmt(t.min)} hint="Below this, deficiency is likely" />}
+          {t?.min !== undefined && <Level label={t.kind === 'range' ? 'Bottom of range' : 'Minimum'} value={fmt(t.min)} hint={t.kind === 'range' ? 'The low end of your on-target range' : 'Below this, deficiency is likely'} />}
           {t?.target !== undefined && t.kind !== 'limit' && <Level label={t.kind === 'info' ? 'Typical' : 'Your target'} value={fmt(t.target)} hint={t.kind === 'range' ? 'Aim to land close to this' : 'Enough for nearly everyone'} />}
-          {t?.max !== undefined && <Level label="Upper limit" value={fmt(t.max)} hint="Food and supplements combined" color={C.over} />}
+          {t?.max !== undefined && <Level label={t.kind === 'range' ? 'Top of range' : 'Upper limit'} value={fmt(t.max)} hint={t.kind === 'range' ? 'The high end of your on-target range' : 'Food and supplements combined'} color={C.over} />}
           {t?.supplementMax !== undefined && <Level label="Supplement limit" value={fmt(t.supplementMax)} hint={`From supplements alone · today ${fmt(totals.supplements[id] ?? 0)}`} color={C.high} />}
         </View>
         {t?.combinedWith && <Text style={[F.small, { marginTop: S.md }]}>Counted together with {t.combinedWith.map((c) => NUTRIENT_BY_ID[c].name.toLowerCase()).join(', ')}, because your body can use either.</Text>}
