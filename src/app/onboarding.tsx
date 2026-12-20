@@ -164,10 +164,10 @@ export default function Onboarding() {
                 <Field label="Waist" value={d.waist} onChangeText={(waist) => set({ waist })} keyboardType="decimal-pad" suffix={heightUnit === 'cm' ? 'cm' : 'in'} placeholder={heightUnit === 'cm' ? 'e.g. 82' : 'e.g. 32'} />
               </View>
               <View style={{ flex: 1 }}>
-                <Field label="Body fat" value={d.bodyFat} onChangeText={(bodyFat) => set({ bodyFat })} keyboardType="decimal-pad" suffix="%" placeholder="if known" />
+                <Field label="Body fat (DXA)" value={d.bodyFat} onChangeText={(bodyFat) => set({ bodyFat })} keyboardType="decimal-pad" suffix="%" placeholder="scan only" />
               </View>
             </View>
-            <Text style={[F.small, { marginTop: -4 }]}>Measure your waist at belly-button height, relaxed, after breathing out. Only add body fat if it’s from a scan or calipers; smart scales are often well out.</Text>
+            <Text style={[F.small, { marginTop: -4 }]}>Measure your waist at belly-button height, relaxed, after breathing out. Only add body fat if it’s from a DXA scan. Smart scales and calipers can be several kg of fat out for one person, so leave it empty otherwise: your waist is what NICE recommends.</Text>
             {showError && basicsError ? <Text style={{ color: C.low, marginTop: 4 }}>{basicsError}</Text> : null}
           </View>
         )}

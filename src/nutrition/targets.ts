@@ -20,6 +20,7 @@
  *  info   – tracked and explained, no target (e.g. cholesterol, non-essential amino acids).
  */
 
+import { ENERGY_PER_KG } from './calibration.ts';
 import { BASE_PAL, BASE_STEPS, SWEAT_SODIUM_MG_PER_L, activityOf, dayEnergy, type DayEnergy, type Session, sessionKcal, sessionLabel, type TrainingWeek, withWeek } from './activity.ts';
 
 export type Sex = 'male' | 'female';
@@ -126,7 +127,8 @@ export type FatLevel = 'high' | 'normal' | 'unknown';
  */
 export function bodyFat(p: Pick<Profile, 'weightKg' | 'heightCm' | 'sex' | 'training' | 'trainingHoursPerWeek' | 'waistCm' | 'bodyFatPct'>): { level: FatLevel; basis: string } {
   if (p.bodyFatPct && p.bodyFatPct > 2 && p.bodyFatPct < 70) {
-    // Obesity by DXA body fat matched to health risk in NHANES: 30% men, 42% women (JCEM 2025).
+    // Only accepted from a DXA scan (smart scales and calipers disagree with DXA too much for one person:
+    // Frija-Masson 2021, Merrigan 2022). Obesity by DXA matched to health risk: 30% men, 42% women (JCEM 2025).
     const high = p.bodyFatPct >= (p.sex === 'female' ? 42 : 30);
     return { level: high ? 'high' : 'normal', basis: `body fat of ${p.bodyFatPct}%` };
   }
@@ -297,16 +299,19 @@ export function computeTargets(p0: Profile, extras: TargetExtras = {}): Record<s
   // ── Energy & macros ──
   // The on-target band follows the goal's own evidence:
   //  gain: 5% (Helms 2023, smallest surplus tested) to 20% (Iraki 2019, top of range) above maintenance
-  //  lose: NHS safe rate of 0.5–1 kg a week at about 7,700 kcal per kg = 550–1,100 kcal a day under maintenance
-  //  maintain: within 5% either side (below the smallest surplus shown to change body composition)
+  //  lose: NHS safe rate of 0.5–1 kg a week × energy per kg of weight change by sex (Pietrobelli 2002)
+  //  maintain: between the two, i.e. less of a deficit than 0.5 kg a week and less of a surplus than 5%
   const m = e.tdee;
   const goalActive = p.lifeStage === 'none';
-  const [bandLo, bandHi] = goalActive && p.goal === 'gain' ? [m * 1.05, m * 1.2] : goalActive && p.goal === 'lose' ? [m - 1100, m - 550] : [kcal * 0.95, kcal * 1.05];
+  const perKgWeek = ENERGY_PER_KG[p.sex] / 7;
+  const [bandLo, bandHi] = goalActive && p.goal === 'gain' ? [m * 1.05, m * 1.2]
+    : goalActive && p.goal === 'lose' ? [m - perKgWeek, m - 0.5 * perKgWeek]
+    : [kcal - 0.5 * perKgWeek, kcal * 1.05];
   e.why.push(goalActive && p.goal === 'gain'
     ? `On target between ${fmt(bandLo)} and ${fmt(bandHi)} kcal: 5% (the smallest surplus tested, Helms et al. 2023) to 20% (top of the range, Iraki et al. 2019) above maintenance.`
     : goalActive && p.goal === 'lose'
-      ? `On target between ${fmt(bandLo)} and ${fmt(bandHi)} kcal: 550–1,100 kcal under maintenance, which matches the NHS safe rate of 0.5–1 kg a week (about 7,700 kcal per kg of body fat).`
-      : `On target within 5% either side (${fmt(bandLo)}–${fmt(bandHi)} kcal): beyond that you're in the range of a deliberate surplus or deficit. No guideline sets a daily range, and food labels themselves can legally be about 20% out (UK/EU tolerance guidance), so judge by your weekly average.`);
+      ? `On target between ${fmt(bandLo)} and ${fmt(bandHi)} kcal: the NHS safe rate of losing 0.5–1 kg a week, at about ${fmt(ENERGY_PER_KG[p.sex])} kcal per kg of weight change for ${p.sex === 'male' ? 'men' : 'women'} (Pietrobelli et al. 2002).`
+      : `On target between ${fmt(bandLo)} and ${fmt(bandHi)} kcal. Below that is a deficit big enough to lose 0.5 kg a week (the NHS's lower rate, at about ${fmt(ENERGY_PER_KG[p.sex])} kcal per kg for ${p.sex === 'male' ? 'men' : 'women'}, Pietrobelli et al. 2002); above it is a 5% surplus, the smallest shown to change body composition (Helms et al. 2023). Food labels can legally be about 20% out (UK/EU tolerance guidance), so judge by your weekly average.`);
   t.energy = { kind: 'range', target: kcal, min: Math.round(bandLo), max: Math.round(bandHi), source: act ? 'Henry equations (SACN 2011); activities from the 2024 Adult Compendium of Physical Activities' : 'Henry equations × measured activity levels (SACN 2011)', why: e.why };
 
   const ppk = proteinPerKg(p);

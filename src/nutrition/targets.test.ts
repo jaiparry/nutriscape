@@ -2,6 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { NUTRIENTS } from './nutrients.ts';
+import { ENERGY_PER_KG } from './calibration.ts';
 import { bmr, computeTargets, energyTarget, referenceWeight, statusFor, type Profile } from './targets.ts';
 
 const man: Profile = {
@@ -137,8 +138,12 @@ test('macros: carbs ~50% (SACN), fat 20–35% (EFSA), energy band follows the go
   assert.equal(tg.max, Math.round(g.tdee * 1.2));
   const l = computeTargets({ ...man, goal: 'lose' }).energy;
   const lt = energyTarget({ ...man, goal: 'lose' }).tdee;
-  assert.equal(l.min, Math.round(lt - 1100));
-  assert.equal(l.max, Math.round(lt - 550));
+  const perWeek = ENERGY_PER_KG.male / 7; // NHS 0.5–1 kg a week, Pietrobelli 2002
+  assert.equal(l.min, Math.round(lt - perWeek));
+  assert.equal(l.max, Math.round(lt - 0.5 * perWeek));
+  const keep = computeTargets({ ...man, goal: 'maintain' }).energy;
+  assert.equal(keep.min, Math.round(keep.target! - 0.5 * perWeek));
+  assert.equal(keep.max, Math.round(keep.target! * 1.05));
 });
 
 test('creatine gets its own target only when taken, and adds no unsourced water', () => {

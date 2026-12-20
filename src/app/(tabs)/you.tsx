@@ -12,6 +12,7 @@ import { useOfflineStatus } from '../../state/offline';
 import { C, F, S } from '../../theme/theme.ts';
 import { Icon } from '../../ui/icons.tsx';
 import { Button, Glass, Screen, SectionTitle } from '../../ui/kit.tsx';
+import { WeightCard } from '../../ui/WeightCard.tsx';
 
 const GOAL = { lose: 'Lose fat', maintain: 'Maintain', gain: 'Build muscle' };
 const TRAINING = { none: 'No regular training', strength: 'Strength', endurance: 'Endurance', mixed: 'Mixed / sport' };
@@ -135,7 +136,7 @@ export default function You() {
               key={step}
               accessibilityLabel={step < 0 ? 'Fewer calories' : 'More calories'}
               hitSlop={6}
-              onPress={() => { const v = Math.max(-800, Math.min(800, (profile.calorieAdjust ?? 0) + step)); setProfile({ ...profile, calorieAdjust: v || undefined }); }}
+              onPress={() => { const v = Math.max(-1500, Math.min(1500, (profile.calorieAdjust ?? 0) + step)); setProfile({ ...profile, calorieAdjust: v || undefined }); }}
               style={styles.stepBtn}
             >
               <Icon name={step < 0 ? 'minus' : 'plus'} size={18} color={C.text} />
@@ -143,7 +144,7 @@ export default function You() {
           ))}
         </View>
         <Text style={[F.small, { marginTop: S.xs }]}>
-          Every calorie formula is an estimate, and people really do differ by a few hundred a day. Your weight is the real test: weigh yourself a few mornings a week. If you know you hold your weight on less, take it off here. Building muscle and your average hasn’t moved in 3 weeks? Add 100–150. Gaining more than about 0.5 kg a month? Take 100–150 off.
+          Any calorie equation can be about 15% out for one person (SACN 2011). Log your weight below: after 3 weeks of weigh-ins and logged food, the app works out your real maintenance and suggests the exact adjustment.
         </Text>
         <View style={{ marginTop: S.md }}>
           {rows.map(([k, v]) => (
@@ -154,6 +155,9 @@ export default function You() {
           ))}
         </View>
       </Glass>
+
+      <SectionTitle>Weight</SectionTitle>
+      <WeightCard />
 
       <SectionTitle right={<Pressable onPress={() => router.push('/week')} hitSlop={8}><Text style={{ color: C.aurora, fontWeight: '600' }}>{week ? 'Edit' : 'Set up'}</Text></Pressable>}>Training week</SectionTitle>
       <Pressable onPress={() => router.push('/week')}>

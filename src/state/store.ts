@@ -29,6 +29,8 @@ export interface AppState {
   /** date → changes to that day's sessions, and steps. */
   dayActivity: Record<string, DayActivity>;
   weekPromptHidden: boolean;
+  /** date → body weight in kg. */
+  weights: Record<string, number>;
 
   setProfile: (p: Profile) => void;
   addEntry: (e: Omit<LogEntry, 'id' | 'createdAt'>) => LogEntry;
@@ -48,13 +50,14 @@ export interface AppState {
   /** Merge changes into a day; pass null to go back to the usual week. */
   setDayActivity: (date: string, patch: DayActivity | null) => void;
   hideWeekPrompt: () => void;
+  setWeight: (date: string, kg: number | null) => void;
 }
 
 export interface BackupFile {
   app: 'nutriscape';
   version: 1;
   exportedAt: string;
-  data: Pick<AppState, 'profile' | 'entries' | 'supplements' | 'skipped' | 'favourites' | 'recents' | 'customFoods'> & Partial<Pick<AppState, 'week' | 'dayActivity' | 'weekPromptHidden'>>;
+  data: Pick<AppState, 'profile' | 'entries' | 'supplements' | 'skipped' | 'favourites' | 'recents' | 'customFoods'> & Partial<Pick<AppState, 'week' | 'dayActivity' | 'weekPromptHidden' | 'weights'>>;
 }
 
 export const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
@@ -71,6 +74,7 @@ const initial = {
   week: null as TrainingWeek | null,
   dayActivity: {} as Record<string, DayActivity>,
   weekPromptHidden: false,
+  weights: {} as Record<string, number>,
 };
 
 /** Saved weeks from before activities were Compendium entries ({kind, intensity}, dailyLife) are converted on load. */
@@ -134,6 +138,11 @@ export const useApp = create<AppState>()(
         set({ dayActivity: all });
       },
       hideWeekPrompt: () => set({ weekPromptHidden: true }),
+      setWeight: (date, kg) => {
+        const all = { ...get().weights };
+        if (kg === null) delete all[date]; else all[date] = Math.round(kg * 10) / 10;
+        set({ weights: all });
+      },
     }),
     {
       name: 'nutriscape-v1',
@@ -170,6 +179,7 @@ export function makeBackup(): BackupFile {
       customFoods: s.customFoods,
       week: s.week,
       dayActivity: s.dayActivity,
+      weights: s.weights,
       weekPromptHidden: s.weekPromptHidden,
     },
   };
