@@ -36,6 +36,8 @@ export interface AdviceInput {
   otherSupplements: Record<string, number>;
   /** Nutrients that many logged foods have no figure for, so the food total is unreliable. */
   foodUnknown?: Set<string>;
+  /** The supplement is set to count on training days only. */
+  trainingOnly?: boolean;
 }
 
 /** Nutrients only counted from supplements, never from food. */
@@ -44,7 +46,7 @@ const SUPPLEMENT_ONLY = new Set(['creatine']);
 const pct = (a: number, b: number) => `${Math.round((a / b) * 100)}%`;
 
 export function adviseSupplement(input: AdviceInput): NutrientAdvice[] {
-  const { perDose, dosesPerDay, targets, foodAverage, daysLogged, otherSupplements, foodUnknown } = input;
+  const { perDose, dosesPerDay, targets, foodAverage, daysLogged, otherSupplements, foodUnknown, trainingOnly } = input;
   const out: NutrientAdvice[] = [];
   const enoughFood = daysLogged >= 3;
   for (const [id, amount] of Object.entries(perDose)) {
@@ -107,7 +109,7 @@ export function adviseSupplement(input: AdviceInput): NutrientAdvice[] {
   }
   // Sodium in electrolyte products is meant to replace sweat losses.
   for (const a of out) {
-    if (a.id === 'sodium') a.message += ' You lose about 0.5–1.5 g in each litre of sweat, so on long, sweaty training days going over is fine. On rest days, untick it on the Today screen.';
+    if (a.id === 'sodium') a.message += ` You lose about 0.5–1.5 g in each litre of sweat, so on long, sweaty training days going over is fine.${trainingOnly ? ' It’s set to training days only, so rest days don’t count it.' : ' Set it to “Training days only” so rest days don’t count it.'}`;
   }
   const order: Verdict[] = ['over-limit', 'near-limit', 'not-needed', 'partial', 'fills-gap', 'tracking', 'unknown'];
   return out.sort((a, b) => order.indexOf(a.verdict) - order.indexOf(b.verdict));

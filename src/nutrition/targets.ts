@@ -20,6 +20,8 @@
  *  info   – tracked and explained, no target (e.g. cholesterol, non-essential amino acids).
  */
 
+import { DAILY_LIFE_INFO, dayEnergy, type DayEnergy, type Session, sessionKcal, sessionLabel, type TrainingWeek, withWeek } from './activity.ts';
+
 export type Sex = 'male' | 'female';
 export type Activity = 'sedentary' | 'light' | 'moderate' | 'very' | 'athlete';
 export type Goal = 'lose' | 'maintain' | 'gain';
@@ -129,12 +131,61 @@ export function referenceWeight(p: Pick<Profile, 'weightKg' | 'heightCm' | 'sex'
   return at27 + 0.25 * (p.weightKg - at27);
 }
 
-export function energyTarget(p: Profile): { target: number; tdee: number; bmr: number; why: string[] } {
+/** Your training week, and optionally one day's sessions and steps. Without a day, targets are for your average day. */
+export interface ActivityContext {
+  week: TrainingWeek;
+  day?: { sessions: Session[]; steps?: number };
+}
+
+const fmt = (n: number) => Math.round(n).toLocaleString('en-GB');
+
+export interface EnergyResult {
+  target: number;
+  tdee: number;
+  bmr: number;
+  why: string[];
+  /** Set when a specific day was asked for. */
+  day?: DayEnergy;
+  /** With a training week: maintenance on your lightest and heaviest usual days. */
+  range?: { low: number; high: number };
+  /** Average daily sweat over your usual week, in ml. */
+  avgSweatMl?: number;
+}
+
+export function energyTarget(p: Profile, act?: ActivityContext): EnergyResult {
   const rest = bmr(p);
-  const tdee = rest * ACTIVITY_PAL[p.activity];
-  const why: string[] = [
-    `Resting needs about ${Math.round(rest)} kcal (Mifflin–St Jeor), × ${ACTIVITY_PAL[p.activity]} for your activity = ${Math.round(tdee)} kcal to maintain.`,
-  ];
+  let tdee: number;
+  let why: string[];
+  let day: DayEnergy | undefined;
+  let range: EnergyResult['range'];
+  let avgSweatMl: number | undefined;
+  if (!act) {
+    tdee = rest * ACTIVITY_PAL[p.activity];
+    why = [`Resting needs about ${fmt(rest)} kcal (Mifflin–St Jeor), × ${ACTIVITY_PAL[p.activity]} for your activity = ${fmt(tdee)} kcal to maintain.`];
+  } else {
+    const life = DAILY_LIFE_INFO[act.week.dailyLife];
+    const days = act.week.days.map((ss) => dayEnergy(rest, p.weightKg, act.week.dailyLife, ss));
+    const totals = days.map((d) => d.life + d.training);
+    range = { low: Math.round(Math.min(...totals)), high: Math.round(Math.max(...totals)) };
+    avgSweatMl = days.reduce((a, d) => a + d.sweatMl, 0) / 7;
+    if (act.day) {
+      day = dayEnergy(rest, p.weightKg, act.week.dailyLife, act.day.sessions, act.day.steps);
+      tdee = day.life + day.training;
+      why = [
+        `Daily life: resting needs ${fmt(rest)} kcal × 1.4${life.bonus ? ` + ${Math.round(life.bonus * 100)}% for a physical job` : ''}, plus ${day.measuredSteps ? `the ${fmt(day.lifeSteps)} steps you entered` : `about ${fmt(day.lifeSteps)} steps (${life.title.toLowerCase()})`} = ${fmt(day.life)} kcal.`,
+        day.training > 0
+          ? `Training: ${day.sessions.map((s) => `${sessionLabel(s)} (+${fmt(sessionKcal(s, p.weightKg))} kcal)`).join('; ')}.`
+          : 'Rest day: no training calories. Your other targets stay the same, so keep protein up: muscles rebuild on rest days.',
+        `= ${fmt(tdee)} kcal to maintain on this day.`,
+      ];
+      if (day.measuredSteps && day.sessions.some((s) => s.kind === 'run' || s.kind === 'walk' || s.kind === 'team')) {
+        why.push('Steps taken during runs, walks and matches are taken off your step count, because the session already counts them.');
+      }
+    } else {
+      tdee = totals.reduce((a, b) => a + b, 0) / 7;
+      why = [`Your usual week averages ${fmt(tdee)} kcal a day to maintain: about ${fmt(range.low)} on your lightest day and ${fmt(range.high)} on your hardest. Each day's target follows that day's training.`];
+    }
+  }
   let target = tdee;
   const pregnantOrFeeding = p.lifeStage !== 'none';
   if (!pregnantOrFeeding) {
@@ -157,7 +208,7 @@ export function energyTarget(p: Profile): { target: number; tdee: number; bmr: n
   if ((p.lifeStage !== 'none') && p.goal !== 'maintain') {
     why.push('Weight-change goals are paused during pregnancy and breastfeeding.');
   }
-  return { target: Math.round(target), tdee: Math.round(tdee), bmr: Math.round(rest), why };
+  return { target: Math.round(target), tdee: Math.round(tdee), bmr: Math.round(rest), why, day, range, avgSweatMl };
 }
 
 export function proteinPerKg(p: Profile): { target: number; why: string } {
@@ -193,11 +244,15 @@ function bySex<T>(p: Profile, male: T, female: T): T {
 export interface TargetExtras {
   /** Grams of creatine a day from supplements that are switched on. */
   creatinePerDay?: number;
+  /** Training week (and optionally one day). Without it, the single activity level is used. */
+  activity?: ActivityContext;
 }
 
-export function computeTargets(p: Profile, extras: TargetExtras = {}): Record<string, Target> {
+export function computeTargets(p0: Profile, extras: TargetExtras = {}): Record<string, Target> {
   const t: Record<string, Target> = {};
-  const e = energyTarget(p);
+  const act = extras.activity;
+  const p = withWeek(p0, act?.week);
+  const e = energyTarget(p, act);
   const kcal = e.target;
   const kg = referenceWeight(p);
   const fat = bodyFat(p);
@@ -207,7 +262,7 @@ export function computeTargets(p: Profile, extras: TargetExtras = {}): Record<st
   const plantBased = p.diet === 'vegan' || p.diet === 'vegetarian';
 
   // ── Energy & macros ──
-  t.energy = { kind: 'range', target: kcal, min: Math.round(kcal * 0.92), max: Math.round(kcal * 1.08), source: 'Mifflin–St Jeor × activity (SACN 2011 PAL values)', why: e.why };
+  t.energy = { kind: 'range', target: kcal, min: Math.round(kcal * 0.92), max: Math.round(kcal * 1.08), source: act ? 'Mifflin–St Jeor; training from the Compendium of Physical Activities' : 'Mifflin–St Jeor × activity (SACN 2011 PAL values)', why: e.why };
 
   const ppk = proteinPerKg(p);
   let protein = ppk.target * kg;
@@ -221,10 +276,14 @@ export function computeTargets(p: Profile, extras: TargetExtras = {}): Record<st
   t.fat = { kind: 'range', target: Math.round(fatTarget), min: Math.round((kcal * 0.2) / 9), max: Math.round((kcal * 0.35) / 9), source: 'UK: no more than 35% of energy', why: ['About 30% of your calories, with a floor of 20% to support hormones and vitamin absorption.'] };
 
   const carbFromRemainder = (kcal - protein * 4 - fatTarget * 9) / 4;
-  const enduranceFloor = p.training === 'endurance' && p.trainingHoursPerWeek >= 5 ? 5 * p.weightKg : 0;
+  // ACSM: 5–7 g/kg on days of about an hour of endurance work, more for longer.
+  const dayEndurance = e.day?.enduranceMinutes ?? 0;
+  const perKgFloor = e.day ? (dayEndurance >= 150 ? 6 : dayEndurance >= 60 ? 5 : 0) : (p.training === 'endurance' && p.trainingHoursPerWeek >= 5 ? 5 : 0);
+  const enduranceFloor = perKgFloor * p.weightKg;
   const carbTarget = Math.max(carbFromRemainder, enduranceFloor, 130);
   const carbWhy = ['The calories left after protein and fat, about half your energy.'];
-  if (enduranceFloor > carbFromRemainder) carbWhy.push('Raised to 5 g per kg to fuel your endurance training.');
+  if (e.day && e.day.training > 0) carbWhy.push('Higher on training days because your calories are higher: carbs are the main fuel for hard sessions.');
+  if (enduranceFloor > carbFromRemainder) carbWhy.push(`Raised to ${perKgFloor} g per kg to fuel ${e.day ? 'this day’s' : 'your'} endurance training.`);
   t.carbs = { kind: 'range', target: Math.round(carbTarget), min: 130, max: Math.round(carbTarget * 1.2), source: 'SACN 2015 (~50% energy); 130 g brain-glucose floor', why: carbWhy };
 
   t.fibre = { kind: 'reach', target: 30, min: 20, source: 'SACN 2015: 30 g/day for adults', why: p.age < 17 ? ['Teens aged 16 are advised 25 g; 30 g is a fine target too.'] : undefined };
@@ -298,8 +357,13 @@ export function computeTargets(p: Profile, extras: TargetExtras = {}): Record<st
   t.calcium = { kind: 'reach', target: (b === 'teen' ? bySex(p, 1000, 800) : 700) + (feeding ? 550 : 0), min: b === 'teen' ? bySex(p, 480, 450) : 400, max: 2500, supplementMax: 1500, source: 'UK RNI / LRNI; EFSA UL 2,500 mg; NHS supplement limit 1,500 mg' };
   t.phosphorus = { kind: 'reach', target: (b === 'teen' ? bySex(p, 775, 625) : 550) + (feeding ? 440 : 0), max: 4000, supplementMax: 250, source: 'UK RNI; US UL 4 g total; NHS supplement limit 250 mg' };
   t.magnesium = { kind: 'reach', target: (b === 'teen' ? 300 : bySex(p, 300, 270)) + (feeding ? 50 : 0), min: b === 'teen' ? bySex(p, 190, 180) : bySex(p, 190, 150), supplementMax: 400, source: 'UK RNI / LRNI; NHS: 400 mg supplement limit', why: ['No limit from food: only supplements cause problems.'] };
-  t.sodium = { kind: 'limit', max: 2400, min: 575, target: 1600, source: 'SACN: max 6 g salt (2.4 g sodium); UK RNI 1.6 g, LRNI 575 mg',
-    why: p.training !== 'none' && p.trainingHoursPerWeek >= 7 ? ['You train a lot; on long, sweaty sessions you lose extra sodium, so slightly going over is fine on those days.'] : undefined };
+  // Sweat holds roughly 0.5–1.5 g sodium per litre; on very sweaty days, raise the day's limit by about 0.8 g per litre.
+  const sweatL = (e.day?.sweatMl ?? 0) / 1000;
+  const sodiumExtra = sweatL >= 1 ? Math.round((sweatL * 800) / 100) * 100 : 0;
+  t.sodium = { kind: 'limit', max: 2400 + sodiumExtra, min: 575, target: 1600, source: 'SACN: max 6 g salt (2.4 g sodium); UK RNI 1.6 g, LRNI 575 mg',
+    why: sodiumExtra > 0
+      ? [`Raised by ${fmt(sodiumExtra)} mg on this day to replace salt lost in about ${sweatL.toFixed(1)} L of sweat. The usual 2,400 mg limit is about long-term blood pressure; sweat losses are extra.`]
+      : p.training !== 'none' && p.trainingHoursPerWeek >= 7 ? ['You train a lot; on long, sweaty sessions you lose extra sodium, so slightly going over is fine on those days.'] : undefined };
   t.potassium = { kind: 'reach', target: 3500, min: 2000, supplementMax: 3700, source: 'UK RNI / LRNI; NHS: 3.7 g supplement limit' };
   t.chloride = { kind: 'info', target: 2500, source: 'UK RNI 2.5 g (tracks with sodium)' };
 
@@ -355,7 +419,12 @@ export function computeTargets(p: Profile, extras: TargetExtras = {}): Record<st
   // ── Other ──
   let water = bySex(p, 2500, 2000) + (pregnant ? 300 : 0) + (feeding ? 700 : 0);
   const waterWhy = ['Includes water in food (about 20%) as well as drinks.'];
-  if (p.trainingHoursPerWeek > 0) {
+  if (act) {
+    const sweat = e.day ? e.day.sweatMl : (e.avgSweatMl ?? 0);
+    const extra = Math.round(sweat / 50) * 50;
+    water += extra;
+    if (extra > 0) waterWhy.push(e.day ? `+${fmt(extra)} ml to replace sweat from this day’s training. Drink it during and after.` : `+${fmt(extra)} ml, your usual week’s training sweat spread over 7 days. Training days need more, rest days less.`);
+  } else if (p.trainingHoursPerWeek > 0) {
     const extra = Math.round((p.trainingHoursPerWeek * 500) / 7 / 50) * 50;
     water += extra;
     if (extra > 0) waterWhy.push(`+${extra} ml a day to replace sweat from about ${p.trainingHoursPerWeek} h of training a week.`);

@@ -36,6 +36,8 @@ export default function RootLayout() {
             <Stack.Screen name="entry/[id]" options={{ presentation: 'modal', animation: 'slide_from_bottom' }} />
             <Stack.Screen name="gemini" options={{ presentation: "modal", animation: "slide_from_bottom" }} />
             <Stack.Screen name="electrolytes" options={{ presentation: "modal", animation: "slide_from_bottom" }} />
+            <Stack.Screen name="week" options={{ presentation: "modal", animation: "slide_from_bottom" }} />
+            <Stack.Screen name="activity" options={{ presentation: "modal", animation: "slide_from_bottom" }} />
           </Stack>
         </ThemeProvider>
       </View>

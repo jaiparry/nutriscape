@@ -4,7 +4,8 @@ import { router } from 'expo-router';
 import * as DocumentPicker from 'expo-document-picker';
 import { File, Paths } from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
-import { ACTIVITY_LABEL, bmi, energyTarget } from '../../nutrition/targets.ts';
+import { ACTIVITY_LABEL, bmi, computeTargets, energyTarget } from '../../nutrition/targets.ts';
+import { DAILY_LIFE_INFO, weekSummary, withWeek, WEEKDAYS, SESSION_INFO } from '../../nutrition/activity.ts';
 import { dateKey } from '../../nutrition/totals.ts';
 import { isBackupFile, makeBackup, useApp } from '../../state/store.ts';
 import { useOfflineStatus } from '../../state/offline';
@@ -33,6 +34,7 @@ function notify(title: string, message: string) {
 export default function You() {
   const profile = useApp((s) => s.profile);
   const geminiKey = useApp((s) => s.geminiKey);
+  const week = useApp((s) => s.week);
   const supplements = useApp((s) => s.supplements);
   const entriesCount = useApp((s) => s.entries.length);
   const upsert = useApp((s) => s.upsertSupplement);
@@ -40,7 +42,9 @@ export default function You() {
   const resetAll = useApp((s) => s.resetAll);
   const [busy, setBusy] = useState(false);
   if (!profile) return null;
-  const e = energyTarget(profile);
+  const e = energyTarget(withWeek(profile, week), week ? { week } : undefined);
+  const ws = week ? weekSummary(week) : null;
+  const dayKcal = week ? week.days.map((ss) => computeTargets(profile, { activity: { week, day: { sessions: ss } } }).energy.target!) : [];
 
   const exportData = async () => {
     const json = JSON.stringify(makeBackup(), null, 2);
@@ -92,8 +96,9 @@ export default function You() {
     ['Height', `${Math.round(profile.heightCm)} cm`],
     ['Weight', `${Math.round(profile.weightKg * 10) / 10} kg · BMI ${bmi(profile).toFixed(1)}`],
     ...(profile.waistCm || profile.bodyFatPct ? [['Body', [profile.waistCm && `Waist ${Math.round(profile.waistCm)} cm`, profile.bodyFatPct && `${profile.bodyFatPct}% body fat`].filter(Boolean).join(' · ')] as [string, string]] : []),
-    ['Activity', ACTIVITY_LABEL[profile.activity].title],
-    ['Training', profile.training === 'none' ? TRAINING.none : `${TRAINING[profile.training]}, ~${profile.trainingHoursPerWeek} h/week`],
+    ...(week && ws
+      ? ([['Daily life', DAILY_LIFE_INFO[week.dailyLife].title], ['Training', ws.training === 'none' ? 'Rest all week' : `${TRAINING[ws.training]}, ${ws.hours} h/week (from your week)`]] as [string, string][])
+      : ([['Activity', ACTIVITY_LABEL[profile.activity].title], ['Training', profile.training === 'none' ? TRAINING.none : `${TRAINING[profile.training]}, ~${profile.trainingHoursPerWeek} h/week`]] as [string, string][])),
     ['Goal', GOAL[profile.goal]],
     ['Diet', DIET[profile.diet]],
     ['Daylight', SUN[profile.sun]],
@@ -109,9 +114,13 @@ export default function You() {
       <Glass style={{ marginTop: S.lg }}>
         <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' }}>
           <View style={{ flexShrink: 1 }}>
-            <Text style={F.tiny}>Daily target</Text>
+            <Text style={F.tiny}>{week ? 'Average daily target' : 'Daily target'}</Text>
             <Text style={[F.hero, F.num, { marginTop: 2 }]}>{e.target.toLocaleString('en-GB')}<Text style={{ fontSize: 16, color: C.textDim }}> kcal</Text></Text>
-            <Text style={F.small}>Maintenance ≈ {e.tdee.toLocaleString('en-GB')} · resting ≈ {e.bmr.toLocaleString('en-GB')}</Text>
+            <Text style={F.small}>
+              {dayKcal.length && Math.min(...dayKcal) !== Math.max(...dayKcal)
+                ? `${Math.min(...dayKcal).toLocaleString('en-GB')} on rest days · up to ${Math.max(...dayKcal).toLocaleString('en-GB')}`
+                : `Maintenance ≈ ${e.tdee.toLocaleString('en-GB')} · resting ≈ ${e.bmr.toLocaleString('en-GB')}`}
+            </Text>
           </View>
           <Button title="Edit" kind="ghost" small onPress={() => router.push('/onboarding?edit=1')} icon={<Icon name="edit" size={16} />} />
         </View>
@@ -124,6 +133,26 @@ export default function You() {
           ))}
         </View>
       </Glass>
+
+      <SectionTitle right={<Pressable onPress={() => router.push('/week')} hitSlop={8}><Text style={{ color: C.aurora, fontWeight: '600' }}>{week ? 'Edit' : 'Set up'}</Text></Pressable>}>Training week</SectionTitle>
+      <Pressable onPress={() => router.push('/week')}>
+        <Glass>
+          {week ? (
+            <View style={{ gap: 4 }}>
+              {WEEKDAYS.map((d, i) => (
+                <View key={d} style={styles.kv}>
+                  <Text style={F.small}>{d}</Text>
+                  <Text style={[F.body, { fontSize: 14, flexShrink: 1, textAlign: 'right' }]} numberOfLines={1}>
+                    {week.days[i].length ? week.days[i].map((s) => `${SESSION_INFO[s.kind].title} ${s.minutes}′`).join(' + ') : 'Rest'}
+                  </Text>
+                </View>
+              ))}
+            </View>
+          ) : (
+            <Text style={F.small}>Add the days you train and what you do, and your calories, carbs and water will follow each day instead of being the same every day.</Text>
+          )}
+        </Glass>
+      </Pressable>
 
       <SectionTitle right={<Pressable onPress={() => router.push('/supplement')} hitSlop={8}><Text style={{ color: C.aurora, fontWeight: '600' }}>+ Add</Text></Pressable>}>Supplements</SectionTitle>
       <Glass padded={false}>

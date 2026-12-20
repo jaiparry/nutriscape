@@ -9,6 +9,7 @@ import {
   ACTIVITY_LABEL, Activity, computeTargets, Diet, energyTarget, Goal, LifeStage, Profile, Sex, SunExposure, Training,
 } from '../nutrition/targets.ts';
 import { useApp } from '../state/store.ts';
+import { withWeek } from '../nutrition/activity.ts';
 import { C, F, S } from '../theme/theme.ts';
 import { Button, Chip, CloseButton, Field, Glass, Option, Screen, Segmented, tap } from '../ui/kit.tsx';
 import { Icon } from '../ui/icons.tsx';
@@ -42,6 +43,7 @@ export default function Onboarding() {
   const { edit } = useLocalSearchParams<{ edit?: string }>();
   const existing = useApp((s) => s.profile);
   const setProfile = useApp((s) => s.setProfile);
+  const hasWeek = useApp((s) => !!s.week);
   const insets = useSafeAreaInsets();
   const [d, setD] = useState<Draft>(() => (existing ? fromProfile(existing) : DEFAULT));
   const [heightUnit, setHeightUnit] = useState<'cm' | 'ftin'>('cm');
@@ -71,7 +73,8 @@ export default function Onboarding() {
     waistCm, bodyFatPct,
   };
 
-  const summary = useMemo(() => (profile ? { t: computeTargets(profile), e: energyTarget(profile) } : null), [JSON.stringify(profile)]);
+  const week = useApp((s) => s.week);
+  const summary = useMemo(() => (profile ? { t: computeTargets(profile, week ? { activity: { week } } : {}), e: energyTarget(withWeek(profile, week), week ? { week } : undefined) } : null), [JSON.stringify(profile), week]);
 
   const steps = ['welcome', 'basics', 'activity', 'training', 'goal', 'lifestyle', 'summary'] as const;
   const current = steps[step];
@@ -173,6 +176,7 @@ export default function Onboarding() {
           <View>
             <Text style={F.title}>How active is a typical day?</Text>
             <Text style={[F.small, { marginTop: 4, marginBottom: S.xl }]}>Include your job, walking and exercise. If unsure, pick the lower one: it's easy to change later.</Text>
+            {hasWeek && <Text style={[F.small, { color: C.auroraTeal, marginTop: -S.md, marginBottom: S.lg }]}>You have a training week set up, so your calories come from that instead. This answer is only used if you stop using it.</Text>}
             {(Object.keys(ACTIVITY_LABEL) as Activity[]).map((a) => (
               <Option key={a} title={ACTIVITY_LABEL[a].title} detail={ACTIVITY_LABEL[a].detail} selected={d.activity === a} onPress={() => set({ activity: a })} />
             ))}
@@ -183,6 +187,7 @@ export default function Onboarding() {
           <View>
             <Text style={F.title}>How do you train?</Text>
             <Text style={[F.small, { marginTop: 4, marginBottom: S.xl }]}>This tunes protein, carbohydrate and water.</Text>
+            {hasWeek && <Text style={[F.small, { color: C.auroraTeal, marginTop: -S.md, marginBottom: S.lg }]}>Your training week sets this automatically. This answer is only used if you stop using it.</Text>}
             {([
               ['none', 'No regular training', 'Walking and day-to-day movement only'],
               ['strength', 'Strength / gym', 'Weights, calisthenics, building muscle'],

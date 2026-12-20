@@ -57,6 +57,18 @@ export interface Supplement {
   dosesPerDay: number;
   /** Counted automatically every day unless skipped. */
   active: boolean;
+  /** 'training': counted only on training days (e.g. electrolytes). Default: every day. */
+  when?: 'daily' | 'training';
+}
+
+/**
+ * Whether a supplement counts on a day. The day's toggle list flips the default:
+ * ticking a training-only supplement on a rest day counts it, unticking a daily one skips it.
+ */
+export function supplementTaken(s: Supplement, toggled: string[], trainingDay: boolean): boolean {
+  if (!s.active) return false;
+  const byDefault = s.when === 'training' ? trainingDay : true;
+  return toggled.includes(s.id) ? !byDefault : byDefault;
 }
 
 export interface DayTotals {
@@ -91,6 +103,7 @@ export function computeDayTotals(
   supplements: Supplement[],
   skippedSupplementIds: string[] = [],
   trackedIds: string[] = [],
+  trainingDay = true,
 ): DayTotals {
   const food: Record<string, number> = {};
   const supp: Record<string, number> = {};
@@ -105,7 +118,7 @@ export function computeDayTotals(
     }
   }
   for (const s of supplements) {
-    if (!s.active || skippedSupplementIds.includes(s.id)) continue;
+    if (!supplementTaken(s, skippedSupplementIds, trainingDay)) continue;
     add(supp, s.perDose, s.dosesPerDay);
   }
   const total: Record<string, number> = { ...food };

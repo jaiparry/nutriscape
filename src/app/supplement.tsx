@@ -15,7 +15,7 @@ import { useRange, useTargets } from '../state/useDay.ts';
 import { uid, useApp } from '../state/store.ts';
 import { C, F, S } from '../theme/theme.ts';
 import { Icon } from '../ui/icons.tsx';
-import { Button, Chip, CLOSE_SPACE, Field, Glass, Screen, SectionTitle } from '../ui/kit.tsx';
+import { Button, Chip, CLOSE_SPACE, Field, Glass, Screen, SectionTitle, Segmented } from '../ui/kit.tsx';
 
 export default function SupplementEditor() {
   const { id } = useLocalSearchParams<{ id?: string }>();
@@ -26,6 +26,8 @@ export default function SupplementEditor() {
   const [picked, setPicked] = useState(!!existing);
   const [name, setName] = useState(existing?.name ?? '');
   const [doses, setDoses] = useState(String(existing?.dosesPerDay ?? 1));
+  const [when, setWhen] = useState<'daily' | 'training'>(existing?.when ?? 'daily');
+  const hasWeek = useApp((s) => !!s.week);
   const [amounts, setAmounts] = useState<Record<string, string>>(
     () => Object.fromEntries(Object.entries(existing?.perDose ?? {}).map(([k, v]) => [k, String(v)])),
   );
@@ -35,6 +37,7 @@ export default function SupplementEditor() {
   const usePreset = (i: number) => {
     const p = SUPPLEMENT_PRESETS[i];
     setName(p.name);
+    setWhen(p.when ?? 'daily');
     setAmounts(Object.fromEntries(Object.entries(p.perDose).map(([k, v]) => [k, String(v)])));
     setPicked(true);
   };
@@ -53,7 +56,7 @@ export default function SupplementEditor() {
   const valid = name.trim().length > 0 && Object.keys(parsed).length > 0;
 
   const save = () => {
-    upsert({ id: existing?.id ?? uid(), name: name.trim(), perDose: parsed, dosesPerDay: dosesN, active: existing?.active ?? true });
+    upsert({ id: existing?.id ?? uid(), name: name.trim(), perDose: parsed, dosesPerDay: dosesN, active: existing?.active ?? true, ...(when === 'training' ? { when } : {}) });
     router.back();
   };
 
@@ -83,8 +86,18 @@ export default function SupplementEditor() {
       <Header title={existing ? 'Edit supplement' : 'Your supplement'} />
       <Field label="Name" value={name} onChangeText={setName} placeholder="e.g. Vitamin D3" />
       <Field label="Doses per day" value={doses} onChangeText={setDoses} keyboardType="number-pad" suffix={dosesN === 1 ? 'dose' : 'doses'} />
+      <Text style={[F.tiny, { marginBottom: S.sm }]}>When you take it</Text>
+      <Segmented<'daily' | 'training'> value={when} onChange={setWhen} options={[{ value: 'daily', label: 'Every day' }, { value: 'training', label: 'Training days only' }]} />
+      {when === 'training' && (
+        <Text style={[F.small, { marginTop: S.xs }]}>
+          {hasWeek
+            ? 'Counted automatically on days with a session in your training week. On a rest day you can still tick it on the Today screen.'
+            : 'Set up your training week (You tab) so the app knows which days these are. Until then it counts every day.'}
+        </Text>
+      )}
+      <View style={{ height: S.md }} />
 
-      <ForYou perDose={parsed} dosesPerDay={dosesN} selfId={existing?.id} />
+      <ForYou perDose={parsed} dosesPerDay={dosesN} selfId={existing?.id} trainingOnly={when === 'training'} />
 
       <SectionTitle>Per dose</SectionTitle>
       <Glass>
@@ -118,7 +131,7 @@ export default function SupplementEditor() {
         )}
       </Glass>
 
-      <Text style={[F.small, { marginTop: S.md }]}>Supplements count automatically every day. Untick one on the Today screen if you skip it.</Text>
+      <Text style={[F.small, { marginTop: S.md }]}>{when === 'training' ? 'Counted on training days. Tick or untick it on the Today screen for any day that’s different.' : 'Supplements count automatically every day. Untick one on the Today screen if you skip it.'}</Text>
       <Button title="Save" onPress={save} disabled={!valid} style={{ marginTop: S.xl }} />
       {existing && <Button title="Delete supplement" kind="danger" onPress={() => { remove(existing.id); router.back(); }} style={{ marginTop: S.md }} />}
     </Screen>
@@ -143,7 +156,7 @@ function lastWeek(): string[] {
 }
 
 /** What this supplement means for this person, updated as the amounts are edited. */
-function ForYou({ perDose, dosesPerDay, selfId }: { perDose: Amounts; dosesPerDay: number; selfId?: string }) {
+function ForYou({ perDose, dosesPerDay, selfId, trainingOnly }: { perDose: Amounts; dosesPerDay: number; selfId?: string; trainingOnly?: boolean }) {
   const targets = useTargets();
   const supplements = useApp((s) => s.supplements);
   const dates = useMemo(lastWeek, []);
@@ -161,8 +174,8 @@ function ForYou({ perDose, dosesPerDay, selfId }: { perDose: Amounts; dosesPerDa
     // A nutrient missing from foods on most logged days can't be judged from food.
     const foodUnknown = new Set<string>();
     for (const k of Object.keys(perDose)) if (NUTRIENT_BY_ID[k]?.sparseData || logged.filter((d) => d.missing.has(k)).length > logged.length / 2) foodUnknown.add(k);
-    return adviseSupplement({ perDose, dosesPerDay, targets, foodAverage, daysLogged: logged.length, otherSupplements, foodUnknown });
-  }, [targets, days, supplements, selfId, JSON.stringify(perDose), dosesPerDay]); // eslint-disable-line react-hooks/exhaustive-deps
+    return adviseSupplement({ perDose, dosesPerDay, targets, foodAverage, daysLogged: logged.length, otherSupplements, foodUnknown, trainingOnly });
+  }, [targets, days, supplements, selfId, JSON.stringify(perDose), dosesPerDay, trainingOnly]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!advice.length) return null;
   return (

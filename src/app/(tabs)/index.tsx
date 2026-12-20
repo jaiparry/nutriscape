@@ -2,7 +2,8 @@ import React, { useMemo, useState } from 'react';
 import { Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import { GROUPS, NUTRIENT_BY_ID, NUTRIENTS, NutrientGroup, formatAmount } from '../../nutrition/nutrients.ts';
-import { combinedAmount, dateKey, MEALS, mealEnergy, parseDateKey, shiftDate } from '../../nutrition/totals.ts';
+import { combinedAmount, dateKey, MEALS, mealEnergy, parseDateKey, shiftDate, supplementTaken } from '../../nutrition/totals.ts';
+import { SESSION_INFO } from '../../nutrition/activity.ts';
 import { fillFraction } from '../../nutrition/targets.ts';
 import { usePhoto } from '../../state/photos';
 import { useApp } from '../../state/store.ts';
@@ -49,7 +50,9 @@ export default function Today() {
   const skippedRaw = useApp((s) => s.skipped[date]);
   const skipped = skippedRaw ?? NONE;
   const toggleSkipped = useApp((s) => s.toggleSkipped);
-  const { entries, totals, targets } = useDay(date);
+  const { entries, totals, targets, plan } = useDay(date);
+  const weekPromptHidden = useApp((s) => s.weekPromptHidden);
+  const hideWeekPrompt = useApp((s) => s.hideWeekPrompt);
   const [open, setOpen] = useState(DEFAULT_OPEN);
 
   const amount = (id: string) => combinedAmount(totals.total, id, targets?.[id]?.combinedWith);
@@ -80,9 +83,38 @@ export default function Today() {
           <Text style={F.small}>{isToday ? greeting(profile.name) : 'Looking back'}</Text>
           <Text style={F.title}>{dayLabel(date)}</Text>
         </View>
-        <Pressable hitSlop={10} onPress={() => { tap('select'); setDate(shiftDate(date, -1)); }} style={styles.navBtn}><Icon name="left" size={20} color={C.textDim} /></Pressable>
-        <Pressable hitSlop={10} disabled={isToday} onPress={() => { tap('select'); setDate(shiftDate(date, 1)); }} style={[styles.navBtn, isToday && { opacity: 0.3 }]}><Icon name="right" size={20} color={C.textDim} /></Pressable>
+        <Pressable hitSlop={10} accessibilityLabel="Previous day" onPress={() => { tap('select'); setDate(shiftDate(date, -1)); }} style={styles.navBtn}><Icon name="left" size={20} color={C.textDim} /></Pressable>
+        <Pressable hitSlop={10} accessibilityLabel="Next day" disabled={isToday} onPress={() => { tap('select'); setDate(shiftDate(date, 1)); }} style={[styles.navBtn, isToday && { opacity: 0.3 }]}><Icon name="right" size={20} color={C.textDim} /></Pressable>
       </View>
+
+      {/* Training and steps */}
+      {plan.hasWeek ? (
+        <Pressable onPress={() => { tap(); router.push(`/activity?date=${date}`); }} style={({ pressed }) => [styles.activity, pressed && { opacity: 0.7 }]}>
+          <Icon name="flash" size={18} color={plan.trainingDay ? C.aurora : C.textDim} />
+          <View style={{ flex: 1 }}>
+            <Text style={[F.body, { fontWeight: '600', fontSize: 15 }]} numberOfLines={1}>
+              {plan.sessions.length ? plan.sessions.map((s) => `${SESSION_INFO[s.kind].title} ${s.minutes} min`).join(' + ') : 'Rest day'}
+            </Text>
+            <Text style={F.small} numberOfLines={1}>
+              {plan.steps ? `${plan.steps.toLocaleString('en-GB')} steps` : 'Tap to change or add steps'}{plan.changed ? ' · changed for this day' : ''}
+            </Text>
+          </View>
+          <Icon name="right" size={16} color={C.textFaint} />
+        </Pressable>
+      ) : !weekPromptHidden && isToday ? (
+        <View style={styles.activity}>
+          <Pressable style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: S.md }} onPress={() => { tap(); router.push('/week'); }}>
+            <Icon name="flash" size={18} color={C.aurora} />
+            <View style={{ flex: 1 }}>
+              <Text style={[F.body, { fontWeight: '600', fontSize: 15 }]}>Set your training week</Text>
+              <Text style={F.small}>Calories, carbs and water that follow gym and rest days</Text>
+            </View>
+          </Pressable>
+          <Pressable hitSlop={10} accessibilityLabel="Hide" onPress={() => { tap('select'); hideWeekPrompt(); }}>
+            <Icon name="close" size={16} color={C.textFaint} />
+          </Pressable>
+        </View>
+      ) : null}
 
       {/* Energy + macros */}
       <Glass style={{ alignItems: 'center', paddingVertical: S.xl }}>
@@ -150,17 +182,18 @@ export default function Today() {
       </Glass>
 
       {/* Supplements */}
-      {supplements.filter((s) => s.active).length > 0 && (
+      {supplements.some((s) => s.active) && (
         <>
           <SectionTitle>Supplements</SectionTitle>
           <Glass padded={false}>
             {supplements.filter((s) => s.active).map((s, i) => {
-              const taken = !skipped.includes(s.id);
+              const taken = supplementTaken(s, skipped, plan.trainingDay);
+              const restOnly = s.when === 'training' && !plan.trainingDay;
               return (
                 <Pressable key={s.id} onPress={() => { tap('select'); toggleSkipped(date, s.id); }} style={[styles.supp, i > 0 && styles.mealBorder]}>
                   <View style={[styles.check, taken && { backgroundColor: C.aurora, borderColor: C.aurora }]}>{taken && <Icon name="check" size={14} color="#04231A" strokeWidth={3} />}</View>
                   <Text style={[styles.itemName, { flex: 1 }, !taken && { color: C.textFaint, textDecorationLine: 'line-through' }]}>{s.name}{s.dosesPerDay > 1 ? ` × ${s.dosesPerDay}` : ''}</Text>
-                  <Text style={F.small}>{taken ? 'Taken' : 'Skipped'}</Text>
+                  <Text style={F.small}>{taken ? 'Taken' : restOnly ? 'Rest day' : 'Skipped'}</Text>
                 </Pressable>
               );
             })}
@@ -257,6 +290,7 @@ export default function Today() {
 
 const styles = StyleSheet.create({
   header: { flexDirection: 'row', alignItems: 'center', gap: S.sm, marginBottom: S.lg },
+  activity: { flexDirection: 'row', alignItems: 'center', gap: S.md, paddingHorizontal: S.lg, paddingVertical: 12, marginBottom: S.md, borderRadius: 18, borderWidth: StyleSheet.hairlineWidth, borderColor: C.glassBorder, backgroundColor: 'rgba(12,22,44,0.55)' },
   navBtn: { width: 38, height: 38, borderRadius: 19, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(160,200,255,0.08)' },
   macros: { flexDirection: 'row', width: '100%', marginTop: S.xl, gap: S.md },
   macro: { flex: 1, gap: 6 },

@@ -6,6 +6,7 @@ import { useEffect, useState } from 'react';
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 import type { Profile } from '../nutrition/targets.ts';
+import type { DayActivity, TrainingWeek } from '../nutrition/activity.ts';
 import type { FoodSnapshot, LogEntry, Meal, Supplement } from '../nutrition/totals.ts';
 import { kv } from './storage';
 import { compact, expand } from './compact.ts';
@@ -23,6 +24,11 @@ export interface AppState {
   customFoods: FoodSnapshot[];
   /** Google Gemini API key for photo recognition. Stays on this device; never in backups. */
   geminiKey: string;
+  /** Usual training week. Null: targets use the single activity level. */
+  week: TrainingWeek | null;
+  /** date → changes to that day's sessions, and steps. */
+  dayActivity: Record<string, DayActivity>;
+  weekPromptHidden: boolean;
 
   setProfile: (p: Profile) => void;
   addEntry: (e: Omit<LogEntry, 'id' | 'createdAt'>) => LogEntry;
@@ -38,13 +44,17 @@ export interface AppState {
   importBackup: (data: BackupFile) => void;
   resetAll: () => void;
   setGeminiKey: (k: string) => void;
+  setWeek: (w: TrainingWeek | null) => void;
+  /** Merge changes into a day; pass null to go back to the usual week. */
+  setDayActivity: (date: string, patch: DayActivity | null) => void;
+  hideWeekPrompt: () => void;
 }
 
 export interface BackupFile {
   app: 'nutriscape';
   version: 1;
   exportedAt: string;
-  data: Pick<AppState, 'profile' | 'entries' | 'supplements' | 'skipped' | 'favourites' | 'recents' | 'customFoods'>;
+  data: Pick<AppState, 'profile' | 'entries' | 'supplements' | 'skipped' | 'favourites' | 'recents' | 'customFoods'> & Partial<Pick<AppState, 'week' | 'dayActivity' | 'weekPromptHidden'>>;
 }
 
 export const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
@@ -58,6 +68,9 @@ const initial = {
   recents: [],
   customFoods: [],
   geminiKey: '',
+  week: null as TrainingWeek | null,
+  dayActivity: {} as Record<string, DayActivity>,
+  weekPromptHidden: false,
 };
 
 export const useApp = create<AppState>()(
@@ -99,6 +112,19 @@ export const useApp = create<AppState>()(
       importBackup: (b) => set({ ...initial, ...b.data, geminiKey: get().geminiKey }),
       resetAll: () => set({ ...initial }),
       setGeminiKey: (geminiKey) => set({ geminiKey: geminiKey.trim() }),
+      setWeek: (week) => set({ week }),
+      setDayActivity: (date, patch) => {
+        const all = { ...get().dayActivity };
+        if (patch === null) delete all[date];
+        else {
+          const next: DayActivity = { ...all[date], ...patch };
+          if (next.steps === undefined) delete next.steps;
+          if (next.sessions === undefined) delete next.sessions;
+          if (Object.keys(next).length) all[date] = next; else delete all[date];
+        }
+        set({ dayActivity: all });
+      },
+      hideWeekPrompt: () => set({ weekPromptHidden: true }),
     }),
     {
       name: 'nutriscape-v1',
@@ -133,6 +159,9 @@ export function makeBackup(): BackupFile {
       favourites: s.favourites,
       recents: s.recents,
       customFoods: s.customFoods,
+      week: s.week,
+      dayActivity: s.dayActivity,
+      weekPromptHidden: s.weekPromptHidden,
     },
   };
 }
