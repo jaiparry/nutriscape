@@ -51,3 +51,10 @@ test('near-limit advice explains the limit', () => {
   const [z] = run({ zinc: 15 }, { zinc: 9 });
   assert.match(z.message, /close to your 25 mg limit/);
 });
+
+test('electrolyte sodium explains sweat losses and rest days', () => {
+  const advice = run({ sodium: 1000, potassium: 200 }, { sodium: 2000, potassium: 2500 });
+  const na = advice.find((a) => a.id === 'sodium')!;
+  assert.match(na.message, /litre of sweat/);
+  assert.equal(advice.find((a) => a.id === 'potassium')!.verdict, 'partial');
+});

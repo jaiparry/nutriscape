@@ -105,6 +105,10 @@ export function adviseSupplement(input: AdviceInput): NutrientAdvice[] {
       out.push({ ...base, verdict: 'partial', message: `Your food gives about ${f(food)} of your ${f(t.target)} target; this covers ${f(daily)} of the ${f(gap)} gap.` });
     }
   }
+  // Sodium in electrolyte products is meant to replace sweat losses.
+  for (const a of out) {
+    if (a.id === 'sodium') a.message += ' You lose about 0.5–1.5 g in each litre of sweat, so on long, sweaty training days going over is fine. On rest days, untick it on the Today screen.';
+  }
   const order: Verdict[] = ['over-limit', 'near-limit', 'not-needed', 'partial', 'fills-gap', 'tracking', 'unknown'];
   return out.sort((a, b) => order.indexOf(a.verdict) - order.indexOf(b.verdict));
 }

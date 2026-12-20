@@ -19,6 +19,20 @@ export default function Learn() {
       <Text style={F.title}>Nutrients</Text>
       <Text style={[F.small, { marginTop: 4, marginBottom: S.lg }]}>What each one does, how much you need and where to find it.</Text>
       <Field value={q} onChangeText={setQ} placeholder="Search nutrients or foods, e.g. “energy”, “salmon”" autoCorrect={false} />
+      {!query && (
+        <Pressable onPress={() => router.push('/electrolytes')} style={({ pressed }) => [{ marginTop: S.md }, pressed && { opacity: 0.7 }]}>
+          <Glass>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: S.md }}>
+              <Icon name="drop" size={24} color={C.auroraTeal} />
+              <View style={{ flex: 1 }}>
+                <Text style={styles.name}>Electrolytes guide</Text>
+                <Text style={F.small}>Sodium, potassium and friends: what they do, and whether you need a supplement.</Text>
+              </View>
+              <Icon name="right" size={18} color={C.textFaint} />
+            </View>
+          </Glass>
+        </Pressable>
+      )}
       {GROUPS.map((g) => {
         const list = visible.filter((n) => n.group === g.id);
         if (!list.length) return null;

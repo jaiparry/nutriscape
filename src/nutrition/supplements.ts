@@ -27,5 +27,8 @@ export const SUPPLEMENT_PRESETS: { name: string; perDose: NutrientAmounts; note?
   { name: 'Calcium 600 mg + vitamin D 10 µg', perDose: { calcium: 600, vitD: 10 } },
   { name: 'Iodine 150 µg', perDose: { iodine: 150 } },
   { name: 'Creatine monohydrate 5 g', perDose: { creatine: 5 }, note: 'Adds 500 ml to your water target while it’s switched on.' },
+  { name: 'Electrolyte tablet (typical)', perDose: { sodium: 300, potassium: 150, magnesium: 25, calcium: 15 }, note: 'For long or sweaty sessions. Brands vary a lot: edit to match your label.' },
+  { name: 'Rehydration sachet (e.g. Dioralyte)', perDose: { sodium: 276, potassium: 156, chloride: 355, carbs: 3.6, sugars: 3.6, energy: 15 }, note: 'For diarrhoea or vomiting. One sachet in 200 ml water.' },
+  { name: 'High-sodium electrolyte mix (1 g sodium)', perDose: { sodium: 1000, potassium: 200, magnesium: 60 }, note: 'For long, hot or very sweaty sessions only. Too much salt for a rest day.' },
   { name: 'Whey protein (1 scoop, 30 g)', perDose: { energy: 120, protein: 24, carbs: 2, sugars: 2, fat: 1.5, calcium: 130, leucine: 2600 }, note: 'Better logged as food if amounts vary.' },
 ];
