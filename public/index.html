@@ -57,34 +57,19 @@
           return el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable);
         }
         function settle() { if (!typing() && (window.scrollY || window.scrollX)) window.scrollTo(0, 0); }
-        // While typing, iPhone slides the page up to make room for the keyboard,
-        // which pushed the header under the clock. Instead, fit the app to the part
-        // of the screen above the keyboard and let its own scrolling do the rest.
-        var vv = window.visualViewport;
-        function fitKeyboard() {
-          var root = document.getElementById('root');
-          var open = vv && typing() && vv.height < window.innerHeight - 80;
-          if (root) root.style.top = open ? vv.offsetTop + 'px' : '0px';
-          document.documentElement.style.setProperty('--app-h', (open ? vv.height : window.innerHeight) + 'px');
-        }
-        // iPhone doesn't always report the final keyboard position (moving between
-        // boxes with the arrows, or its scroll-into-view, can skip the events), which
-        // left the app drawn too high with an empty dark band above the keyboard.
-        // So while a box is focused, keep re-checking a few times a second.
-        var last = '', idle = 0, timer = null;
+        // While typing, let iPhone slide the page up itself so the box stays in view.
+        // (Resizing the app to the space above the keyboard went wrong on iPhone:
+        // the app was drawn too high, leaving an empty dark band above the keyboard.)
+        // The app always fills the screen; when typing ends, settle() puts it back.
+        // Never shrink while typing, even if iPhone reports a smaller window then.
+        var full = window.innerHeight;
         function fit() {
-          fitKeyboard();
-          var now = (vv ? vv.offsetTop + ':' + vv.height : '') + ':' + window.innerHeight;
-          if (now !== last) { last = now; idle = 0; } else idle++;
+          var root = document.getElementById('root');
+          if (root) root.style.top = '0px';
+          if (!typing()) full = window.innerHeight;
+          document.documentElement.style.setProperty('--app-h', Math.max(full, window.innerHeight) + 'px');
         }
-        function watch() {
-          if (timer) return;
-          timer = setInterval(function () {
-            fit();
-            if (!typing() && idle > 10) { clearInterval(timer); timer = null; }
-          }, 100);
-        }
-        window.addEventListener('focusin', watch);
+        var vv = window.visualViewport;
         fit();
         window.addEventListener('resize', fit);
         window.addEventListener('orientationchange', function () { setTimeout(fit, 300); });
