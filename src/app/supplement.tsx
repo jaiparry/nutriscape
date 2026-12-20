@@ -84,6 +84,8 @@ export default function SupplementEditor() {
       <Field label="Name" value={name} onChangeText={setName} placeholder="e.g. Vitamin D3" />
       <Field label="Doses per day" value={doses} onChangeText={setDoses} keyboardType="number-pad" suffix={dosesN === 1 ? 'dose' : 'doses'} />
 
+      <ForYou perDose={parsed} dosesPerDay={dosesN} selfId={existing?.id} />
+
       <SectionTitle>Per dose</SectionTitle>
       <Glass>
         {Object.keys(amounts).length === 0 && <Text style={F.small}>Add the nutrients listed on the label.</Text>}
@@ -115,8 +117,6 @@ export default function SupplementEditor() {
           <Button title="Add nutrient" kind="ghost" small onPress={() => setAdding(true)} style={{ marginTop: S.sm, alignSelf: 'flex-start' }} icon={<Icon name="plus" size={16} />} />
         )}
       </Glass>
-
-      <ForYou perDose={parsed} dosesPerDay={dosesN} selfId={existing?.id} />
 
       <Text style={[F.small, { marginTop: S.md }]}>Supplements count automatically every day. Untick one on the Today screen if you skip it.</Text>
       <Button title="Save" onPress={save} disabled={!valid} style={{ marginTop: S.xl }} />
