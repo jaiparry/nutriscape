@@ -252,6 +252,7 @@ export function computeTargets(p: Profile, extras: TargetExtras = {}): Record<st
   t.folate = { kind: 'reach', target: 200 + (pregnant ? 100 : 0) + (feeding ? 60 : 0), min: 100, supplementMax: 1000, source: 'UK RNI / LRNI; NHS limit 1 mg folic acid supplements', why: folateWhy };
   t.vitB12 = { kind: 'reach', target: r1(1.5 + (feeding ? 0.5 : 0)), min: 1.0, source: 'UK RNI / LRNI', why: [
     'No upper limit: large doses are poorly absorbed and no harm has been found.',
+    ...(p.age >= 50 ? ['Over 50, stomach changes make B12 from food harder to absorb; fortified foods or a supplement are absorbed well (IOM).'] : []),
     ...(p.diet === 'vegan' ? ['As a vegan you need fortified foods or a B12 supplement; plants don’t provide it.'] : []),
   ] };
   t.choline = { kind: 'reach', target: 400 + (pregnant ? 80 : 0) + (feeding ? 120 : 0), max: 3500, source: 'EFSA AI 400 mg; US UL 3.5 g' };
@@ -272,6 +273,10 @@ export function computeTargets(p: Profile, extras: TargetExtras = {}): Record<st
   if (plantBased) {
     iron *= 1.8; ironMin *= 1.8;
     ironWhy.push('× 1.8 because iron from plants is absorbed far less well than from meat (IOM).');
+  }
+  if ((p.training === 'endurance' || p.training === 'mixed') && p.trainingHoursPerWeek >= 5) {
+    iron *= 1.3;
+    ironWhy.push('× 1.3 because regular hard endurance training loses iron through sweat and impact (IOM).');
   }
   t.iron = { kind: 'reach', target: r1(iron), min: r1(ironMin), supplementMax: 17, source: 'UK RNI / LRNI; NHS: 17 mg supplement limit', why: ironWhy.length ? ironWhy : undefined };
 
@@ -334,7 +339,13 @@ export function computeTargets(p: Profile, extras: TargetExtras = {}): Record<st
   } else {
     t.creatine = { kind: 'info', source: 'Not essential: your body makes about 1 g a day' };
   }
-  t.caffeine = { kind: 'limit', max: pregnant || feeding ? 200 : 400, source: pregnant || feeding ? 'NHS: 200 mg in pregnancy' : 'EFSA: 400 mg/day is safe for adults' };
+  // EFSA: about 5.7 mg/kg a day for adults (400 mg for a 70 kg adult), 3 mg/kg for under-18s.
+  const caffeineMax = pregnant || feeding ? 200 : p.age < 18 ? Math.round(3 * p.weightKg) : Math.min(400, Math.round((5.7 * p.weightKg) / 10) * 10);
+  const caffeineWhy = pregnant || feeding ? undefined : [
+    p.age < 18 ? `3 mg per kg of body weight for under-18s (${caffeineMax} mg for you).` : `About 5.7 mg per kg of body weight, capped at 400 mg (${caffeineMax} mg for you).`,
+    `Keep any single dose, like a pre-workout, under about ${Math.round(3 * p.weightKg)} mg (3 mg per kg).`,
+  ];
+  t.caffeine = { kind: 'limit', max: caffeineMax, source: pregnant || feeding ? 'NHS: 200 mg in pregnancy' : 'EFSA 2015 scientific opinion on caffeine safety', why: caffeineWhy };
   t.alcohol = { kind: 'limit', max: pregnant ? 0 : 16, source: pregnant ? 'UK CMO: no alcohol in pregnancy is safest' : 'UK CMO: max 14 units (112 g) a week ≈ 16 g a day', why: pregnant ? undefined : ['Judged over the week, not each day; see Trends.'] };
 
   return t;

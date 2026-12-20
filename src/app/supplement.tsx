@@ -7,6 +7,11 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { NUTRIENT_BY_ID, NUTRIENTS, NutrientAmounts } from '../nutrition/nutrients.ts';
 import { SUPPLEMENT_PRESETS } from '../nutrition/supplements.ts';
+import { adviseSupplement } from '../nutrition/supplementAdvice.ts';
+import type { Verdict } from '../nutrition/supplementAdvice.ts';
+import { dateKey } from '../nutrition/totals.ts';
+import type { NutrientAmounts as Amounts } from '../nutrition/nutrients.ts';
+import { useRange, useTargets } from '../state/useDay.ts';
 import { uid, useApp } from '../state/store.ts';
 import { C, F, S } from '../theme/theme.ts';
 import { Icon } from '../ui/icons.tsx';
@@ -111,10 +116,75 @@ export default function SupplementEditor() {
         )}
       </Glass>
 
+      <ForYou perDose={parsed} dosesPerDay={dosesN} selfId={existing?.id} />
+
       <Text style={[F.small, { marginTop: S.md }]}>Supplements count automatically every day. Untick one on the Today screen if you skip it.</Text>
       <Button title="Save" onPress={save} disabled={!valid} style={{ marginTop: S.xl }} />
       {existing && <Button title="Delete supplement" kind="danger" onPress={() => { remove(existing.id); router.back(); }} style={{ marginTop: S.md }} />}
     </Screen>
+  );
+}
+
+const VERDICT: Record<Verdict, { label: string; color: string }> = {
+  'over-limit': { label: 'Too much', color: C.over },
+  'near-limit': { label: 'Close to limit', color: C.high },
+  'not-needed': { label: 'Probably not needed', color: C.textDim },
+  partial: { label: 'Helps', color: C.auroraTeal },
+  'fills-gap': { label: 'Fills your gap', color: C.good },
+  tracking: { label: '', color: C.info },
+  unknown: { label: '', color: C.textDim },
+};
+
+/** The last 7 full days (not today, which is usually only partly logged). */
+function lastWeek(): string[] {
+  const out: string[] = [];
+  for (let i = 1; i <= 7; i++) { const d = new Date(); d.setDate(d.getDate() - i); out.push(dateKey(d)); }
+  return out;
+}
+
+/** What this supplement means for this person, updated as the amounts are edited. */
+function ForYou({ perDose, dosesPerDay, selfId }: { perDose: Amounts; dosesPerDay: number; selfId?: string }) {
+  const targets = useTargets();
+  const supplements = useApp((s) => s.supplements);
+  const dates = useMemo(lastWeek, []);
+  const days = useRange(dates);
+  const advice = useMemo(() => {
+    if (!targets) return [];
+    const logged = days.filter((d) => d.entryCount > 0);
+    const foodAverage: Record<string, number> = {};
+    for (const d of logged) for (const [k, v] of Object.entries(d.food)) foodAverage[k] = (foodAverage[k] ?? 0) + v / logged.length;
+    const otherSupplements: Record<string, number> = {};
+    for (const x of supplements) {
+      if (!x.active || x.id === selfId) continue;
+      for (const [k, v] of Object.entries(x.perDose)) otherSupplements[k] = (otherSupplements[k] ?? 0) + (v ?? 0) * x.dosesPerDay;
+    }
+    // A nutrient missing from foods on most logged days can't be judged from food.
+    const foodUnknown = new Set<string>();
+    for (const k of Object.keys(perDose)) if (NUTRIENT_BY_ID[k]?.sparseData || logged.filter((d) => d.missing.has(k)).length > logged.length / 2) foodUnknown.add(k);
+    return adviseSupplement({ perDose, dosesPerDay, targets, foodAverage, daysLogged: logged.length, otherSupplements, foodUnknown });
+  }, [targets, days, supplements, selfId, JSON.stringify(perDose), dosesPerDay]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  if (!advice.length) return null;
+  return (
+    <>
+      <SectionTitle>For you</SectionTitle>
+      <Glass padded={false}>
+        {advice.map((a, i) => {
+          const v = VERDICT[a.verdict];
+          return (
+            <View key={a.id} style={[{ padding: S.lg }, i > 0 && styles.border]}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: S.sm }}>
+                <Text style={[styles.name, { flex: 1 }]}>{a.name}</Text>
+                {v.label ? <Text style={{ color: v.color, fontWeight: '700', fontSize: 13 }}>{v.label}</Text> : null}
+              </View>
+              <Text style={[F.small, { marginTop: 4, color: C.text }]}>{a.message}</Text>
+              {a.why?.slice(0, 2).map((w) => <Text key={w} style={[F.small, { marginTop: 4 }]}>• {w}</Text>)}
+            </View>
+          );
+        })}
+      </Glass>
+      <Text style={[F.small, { marginTop: S.sm }]}>Your targets come from your sex, age, weight, activity, training, diet and life stage. Food is your average over the last 7 days you logged.</Text>
+    </>
   );
 }
 

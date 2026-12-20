@@ -131,3 +131,12 @@ test('creatine advice scales with body weight', () => {
   assert.match(at(20), /more than your muscles can store/);
   assert.doesNotMatch(at(5), /You take/);
 });
+
+test('caffeine, iron and B12 follow weight, training and age', () => {
+  assert.equal(computeTargets({ ...man, weightKg: 55 }).caffeine.max, 310);
+  assert.equal(computeTargets({ ...man, weightKg: 90 }).caffeine.max, 400);
+  assert.equal(computeTargets({ ...man, age: 16, weightKg: 60 }).caffeine.max, 180);
+  const base = computeTargets({ ...man, training: 'endurance', trainingHoursPerWeek: 2 }).iron.target!;
+  assert.ok(computeTargets({ ...man, training: 'endurance', trainingHoursPerWeek: 6 }).iron.target! > base * 1.25);
+  assert.ok(computeTargets({ ...man, age: 60 }).vitB12.why!.some((w) => /Over 50/.test(w)));
+});
