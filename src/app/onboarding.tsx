@@ -13,10 +13,10 @@ import { C, F, S } from '../theme/theme.ts';
 import { Button, Chip, CloseButton, Field, Glass, Option, Screen, Segmented, tap } from '../ui/kit.tsx';
 import { Icon } from '../ui/icons.tsx';
 
-type Draft = Omit<Profile, 'age' | 'heightCm' | 'weightKg'> & { age: string; heightCm: string; weightKg: string; ft: string; inch: string; st: string; lb: string };
+type Draft = Omit<Profile, 'age' | 'heightCm' | 'weightKg' | 'waistCm' | 'bodyFatPct'> & { age: string; heightCm: string; weightKg: string; ft: string; inch: string; st: string; lb: string; waist: string; bodyFat: string };
 
 const DEFAULT: Draft = {
-  name: '', sex: 'male', age: '', heightCm: '', weightKg: '', ft: '', inch: '', st: '', lb: '',
+  name: '', sex: 'male', age: '', heightCm: '', weightKg: '', ft: '', inch: '', st: '', lb: '', waist: '', bodyFat: '',
   activity: 'moderate', goal: 'maintain', training: 'none', trainingHoursPerWeek: 0, sun: 'some', diet: 'omnivore', smoker: false, lifeStage: 'none',
 };
 
@@ -29,6 +29,7 @@ function fromProfile(p: Profile): Draft {
   return {
     ...p, name: p.name ?? '', age: String(p.age), heightCm: String(Math.round(p.heightCm)), weightKg: String(Math.round(p.weightKg * 10) / 10),
     ft: String(Math.floor(totalIn / 12)), inch: String(Math.round(totalIn % 12)), st: String(Math.floor(totalLb / 14)), lb: String(Math.round(totalLb % 14)),
+    waist: p.waistCm ? String(Math.round(p.waistCm)) : '', bodyFat: p.bodyFatPct ? String(p.bodyFatPct) : '',
   };
 }
 
@@ -51,17 +52,23 @@ export default function Onboarding() {
   const heightCm = heightUnit === 'cm' ? num(d.heightCm) : (num(d.ft || '0') * 12 + num(d.inch || '0')) * 2.54;
   const weightKg = weightUnit === 'kg' ? num(d.weightKg) : (num(d.st || '0') * 14 + num(d.lb || '0')) * 0.45359237;
   const age = num(d.age);
+  // Optional. Waist uses the same units as height.
+  const waistCm = d.waist.trim() ? num(d.waist) * (heightUnit === 'cm' ? 1 : 2.54) : undefined;
+  const bodyFatPct = d.bodyFat.trim() ? num(d.bodyFat) : undefined;
 
   const basicsError =
     !(age >= 15 && age <= 100) ? 'Enter an age between 15 and 100.'
     : !(heightCm >= 120 && heightCm <= 230) ? 'Enter a height between 120 and 230 cm (3 ft 11 – 7 ft 6).'
     : !(weightKg >= 35 && weightKg <= 300) ? 'Enter a weight between 35 and 300 kg.'
+    : waistCm !== undefined && !(waistCm >= 45 && waistCm <= 200) ? 'Enter a waist between 45 and 200 cm (18–79 in), or leave it empty.'
+    : bodyFatPct !== undefined && !(bodyFatPct >= 3 && bodyFatPct <= 60) ? 'Enter body fat between 3 and 60%, or leave it empty.'
     : null;
 
   const profile: Profile | null = basicsError ? null : {
     name: d.name?.trim() || undefined, sex: d.sex, age: Math.round(age), heightCm, weightKg,
     activity: d.activity, goal: d.goal, training: d.training, trainingHoursPerWeek: d.trainingHoursPerWeek,
     sun: d.sun, diet: d.diet, smoker: d.smoker, lifeStage: d.sex === 'female' ? d.lifeStage : 'none',
+    waistCm, bodyFatPct,
   };
 
   const summary = useMemo(() => (profile ? { t: computeTargets(profile), e: energyTarget(profile) } : null), [JSON.stringify(profile)]);
@@ -146,6 +153,18 @@ export default function Onboarding() {
                   <View style={{ flex: 1 }}><Field value={d.st} onChangeText={(st) => set({ st })} keyboardType="number-pad" suffix="st" placeholder="11" /></View>
                   <View style={{ flex: 1 }}><Field value={d.lb} onChangeText={(lb) => set({ lb })} keyboardType="number-pad" suffix="lb" placeholder="8" /></View>
                 </View>}
+
+            <Text style={[F.heading, { marginTop: S.xl }]}>Optional: muscle or fat?</Text>
+            <Text style={[F.small, { marginTop: 4, marginBottom: S.md }]}>Weight and BMI can’t tell muscle from fat, which changes your protein and vitamin D targets. Your waist tells the app far more.</Text>
+            <View style={{ flexDirection: 'row', gap: S.md }}>
+              <View style={{ flex: 1 }}>
+                <Field label="Waist" value={d.waist} onChangeText={(waist) => set({ waist })} keyboardType="decimal-pad" suffix={heightUnit === 'cm' ? 'cm' : 'in'} placeholder={heightUnit === 'cm' ? 'e.g. 82' : 'e.g. 32'} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Field label="Body fat" value={d.bodyFat} onChangeText={(bodyFat) => set({ bodyFat })} keyboardType="decimal-pad" suffix="%" placeholder="if known" />
+              </View>
+            </View>
+            <Text style={[F.small, { marginTop: -4 }]}>Measure your waist at belly-button height, relaxed, after breathing out. Only add body fat if it’s from a scan or calipers; smart scales are often well out.</Text>
             {showError && basicsError ? <Text style={{ color: C.low, marginTop: 4 }}>{basicsError}</Text> : null}
           </View>
         )}

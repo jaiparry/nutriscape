@@ -140,3 +140,23 @@ test('caffeine, iron and B12 follow weight, training and age', () => {
   assert.ok(computeTargets({ ...man, training: 'endurance', trainingHoursPerWeek: 6 }).iron.target! > base * 1.25);
   assert.ok(computeTargets({ ...man, age: 60 }).vitB12.why!.some((w) => /Over 50/.test(w)));
 });
+
+test('muscle vs fat: waist or body fat decide, not BMI alone', () => {
+  const lifter = { ...man, heightCm: 180, weightKg: 100, training: 'strength' as const, trainingHoursPerWeek: 6 };
+  // BMI 30.9 but trains: full weight used, vitamin D unchanged, prompt to add waist
+  assert.equal(referenceWeight(lifter), 100);
+  assert.equal(computeTargets(lifter).vitD.target, 10);
+  assert.ok(computeTargets(lifter).vitD.why!.some((w) => /waist/.test(w)));
+  // Same person with a lean waist: still full weight, no prompt
+  const lean = { ...lifter, waistCm: 84 };
+  assert.equal(referenceWeight(lean), 100);
+  assert.ok(!computeTargets(lean).vitD.why!.some((w) => /waist size/.test(w)));
+  // Same weight, high waist: adjusted protein weight and more vitamin D
+  const fat = { ...lifter, waistCm: 115 };
+  assert.ok(referenceWeight(fat) < 100);
+  assert.equal(computeTargets(fat).vitD.target, 20);
+  // Body fat % overrides waist
+  assert.equal(computeTargets({ ...fat, bodyFatPct: 14 }).vitD.target, 10);
+  // Non-training, BMI over 30, no measurements: treated as likely fat
+  assert.equal(computeTargets({ ...lifter, training: 'none' as const, trainingHoursPerWeek: 0 }).vitD.target, 20);
+});

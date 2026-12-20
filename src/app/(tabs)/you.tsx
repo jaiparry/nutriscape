@@ -91,6 +91,7 @@ export default function You() {
     ['Age', `${profile.age}`],
     ['Height', `${Math.round(profile.heightCm)} cm`],
     ['Weight', `${Math.round(profile.weightKg * 10) / 10} kg · BMI ${bmi(profile).toFixed(1)}`],
+    ...(profile.waistCm || profile.bodyFatPct ? [['Body', [profile.waistCm && `Waist ${Math.round(profile.waistCm)} cm`, profile.bodyFatPct && `${profile.bodyFatPct}% body fat`].filter(Boolean).join(' · ')] as [string, string]] : []),
     ['Activity', ACTIVITY_LABEL[profile.activity].title],
     ['Training', profile.training === 'none' ? TRAINING.none : `${TRAINING[profile.training]}, ~${profile.trainingHoursPerWeek} h/week`],
     ['Goal', GOAL[profile.goal]],

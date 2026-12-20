@@ -42,6 +42,10 @@ export interface Profile {
   diet: Diet;
   smoker: boolean;
   lifeStage: LifeStage;
+  /** Optional: waist at belly-button height. Tells fat from muscle far better than BMI. */
+  waistCm?: number;
+  /** Optional: from a scan, calipers or a smart scale (least reliable). */
+  bodyFatPct?: number;
 }
 
 export type TargetKind = 'reach' | 'range' | 'limit' | 'info';
@@ -93,9 +97,33 @@ export function bmi(p: Pick<Profile, 'weightKg' | 'heightCm'>): number {
  * For BMI over 30, scaling by total weight overshoots because fat tissue needs
  * little protein, so we use the weight at a BMI of 27 plus a quarter of the excess.
  */
-export function referenceWeight(p: Pick<Profile, 'weightKg' | 'heightCm'>): number {
+export type FatLevel = 'high' | 'normal' | 'unknown';
+
+/**
+ * Is a lot of the person's weight body fat? BMI alone can't tell muscle from fat, so
+ * waist-to-height (NICE) or body fat % are used when given. Without them, a BMI over 30
+ * in someone who strength-trains regularly is treated as unknown rather than as fat.
+ */
+export function bodyFat(p: Pick<Profile, 'weightKg' | 'heightCm' | 'sex' | 'training' | 'trainingHoursPerWeek' | 'waistCm' | 'bodyFatPct'>): { level: FatLevel; basis: string } {
+  if (p.bodyFatPct && p.bodyFatPct > 2 && p.bodyFatPct < 70) {
+    const high = p.bodyFatPct >= (p.sex === 'female' ? 35 : 25);
+    return { level: high ? 'high' : 'normal', basis: `body fat of ${p.bodyFatPct}%` };
+  }
+  if (p.waistCm && p.waistCm > 40 && p.waistCm < 250) {
+    const ratio = p.waistCm / p.heightCm;
+    return { level: ratio >= 0.6 ? 'high' : 'normal', basis: `waist of ${Math.round(p.waistCm)} cm (${ratio.toFixed(2)} × your height)` };
+  }
   const b = bmi(p);
-  if (b <= 30) return p.weightKg;
+  if (b < 30) return { level: 'normal', basis: `BMI of ${b.toFixed(1)}` };
+  // Even very muscular natural lifters rarely exceed a BMI of about 35.
+  const muscular = b < 35 && (p.training === 'strength' || p.training === 'mixed') && p.trainingHoursPerWeek >= 3;
+  return { level: muscular ? 'unknown' : 'high', basis: `BMI of ${b.toFixed(1)}` };
+}
+
+export function referenceWeight(p: Pick<Profile, 'weightKg' | 'heightCm' | 'sex' | 'training' | 'trainingHoursPerWeek' | 'waistCm' | 'bodyFatPct'>): number {
+  const b = bmi(p);
+  // Only scale back when the extra weight is likely fat: muscle needs the protein.
+  if (b <= 30 || bodyFat(p).level !== 'high') return p.weightKg;
   const m = p.heightCm / 100;
   const at27 = 27 * m * m;
   return at27 + 0.25 * (p.weightKg - at27);
@@ -172,6 +200,7 @@ export function computeTargets(p: Profile, extras: TargetExtras = {}): Record<st
   const e = energyTarget(p);
   const kcal = e.target;
   const kg = referenceWeight(p);
+  const fat = bodyFat(p);
   const b = band(p.age);
   const pregnant = p.lifeStage.startsWith('pregnant');
   const feeding = p.lifeStage === 'breastfeeding';
@@ -182,7 +211,8 @@ export function computeTargets(p: Profile, extras: TargetExtras = {}): Record<st
 
   const ppk = proteinPerKg(p);
   let protein = ppk.target * kg;
-  const proteinWhy = [`${ppk.target} g per kg${kg !== p.weightKg ? ' of reference weight' : ''}. ${ppk.why}`];
+  const proteinWhy = [`${ppk.target} g per kg${kg !== p.weightKg ? ` of an adjusted weight (${Math.round(kg)} kg), because your ${fat.basis} suggests much of your weight is fat, which doesn’t need protein` : ''}. ${ppk.why}`];
+  if (fat.level === 'unknown') proteinWhy.push(`Based on your full weight, because a ${fat.basis} could be muscle, which needs protein. Add your waist size in your profile for a more accurate target.`);
   if (pregnant) { protein += 6; proteinWhy.push('+6 g in pregnancy (UK RNI).'); }
   if (feeding) { protein += 11; proteinWhy.push('+11 g while breastfeeding (UK RNI).'); }
   t.protein = { kind: 'reach', target: Math.round(protein), min: Math.round(0.75 * kg + (pregnant ? 6 : feeding ? 11 : 0)), source: 'UK RNI 0.75 g/kg minimum; ISSN for training', why: proteinWhy };
@@ -228,7 +258,14 @@ export function computeTargets(p: Profile, extras: TargetExtras = {}): Record<st
   ];
   if (p.sun === 'low') vitDWhy.push('With little time outdoors, a 10 µg supplement all year round is advised.');
   if (p.sun === 'lots') vitDWhy.push('With plenty of sun from April to September, your skin likely covers much of your needs in summer.');
-  t.vitD = { kind: 'reach', target: 10, max: 100, source: 'SACN 2016 RNI; NHS upper level 100 µg', why: vitDWhy };
+  let vitD = 10;
+  if (fat.level === 'high') {
+    vitD = 20;
+    vitDWhy.push(`Raised to 20 µg because of your ${fat.basis}: body fat stores vitamin D away from the blood, so the same dose raises blood levels less. This is based on research, not an official UK figure (NHS advice is 10 µg for everyone).`);
+  } else if (fat.level === 'unknown') {
+    vitDWhy.push(`A ${fat.basis} could be muscle or fat. If it’s mostly fat you may need more vitamin D: add your waist size in your profile and the app will tell.`);
+  }
+  t.vitD = { kind: 'reach', target: vitD, max: 100, source: 'SACN 2016 RNI; NHS upper level 100 µg', why: vitDWhy };
 
   t.vitE = { kind: 'reach', target: bySex(p, 13, 11), min: bySex(p, 4, 3), max: 300, supplementMax: 540, source: 'EFSA AI; UK safe intake as minimum; EFSA UL 300 mg' };
   t.vitK = { kind: 'reach', target: Math.round(1 * p.weightKg), supplementMax: 1000, source: 'UK safe intake: 1 µg per kg body weight', why: ['No upper limit: no harm has been seen from vitamin K in food.'] };
