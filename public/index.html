@@ -1,6 +1,7 @@
 <!doctype html>
 <html lang="en-GB">
   <head>
+    <meta name="nutriscape-build" content="__BUILD__" />
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
     <title>Nutriscape</title>
@@ -97,7 +98,14 @@
           var b = document.createElement('button');
           b.textContent = 'New version ready \u00b7 Tap to update';
           b.setAttribute('style', 'position:fixed;z-index:9999;left:50%;transform:translateX(-50%);top:calc(env(safe-area-inset-top, 0px) + 10px);padding:12px 18px;border-radius:999px;border:1px solid rgba(92,255,176,.5);background:#13224A;color:#E8F0FF;font:600 15px -apple-system,system-ui,sans-serif;box-shadow:0 6px 24px rgba(0,0,0,.45);white-space:nowrap');
-          b.onclick = function () { b.textContent = 'Updating\u2026'; location.reload(); };
+          b.onclick = function () {
+            b.textContent = 'Updating\u2026';
+            var done = function () { location.reload(); };
+            // Let the new service worker install first, so the reload gets the new files.
+            if (navigator.serviceWorker && navigator.serviceWorker.getRegistration) {
+              navigator.serviceWorker.getRegistration().then(function (r) { return r && r.update(); }).then(function () { setTimeout(done, 1500); }, done);
+            } else done();
+          };
           document.body.appendChild(b);
         }
         document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') check(); });

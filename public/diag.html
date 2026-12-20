@@ -2,58 +2,82 @@
 <html lang="en-GB">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
-    <title>Nutriscape · Screen check</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Nutriscape · App check</title>
     <meta name="theme-color" content="#03060F" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
-    <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <style>
-      html, body { margin: 0; background: #2a0a12; color: #fff; font: 13px/1.35 -apple-system, system-ui, sans-serif; }
-      /* Bars: each tries a different way to reach the bottom of the screen. */
-      .bar { position: fixed; top: 0; width: 9%; opacity: 0.85; }
-      .lab { position: absolute; bottom: 2px; left: 0; right: 0; text-align: center; font-size: 10px; font-weight: 700; color: #000; }
-      #info { position: absolute; left: 50%; right: 4px; top: calc(env(safe-area-inset-top) + 70px); background: rgba(0,0,0,0.78); padding: 8px; border-radius: 8px; white-space: pre-wrap; font-size: 12px; }
-      #back { position: absolute; left: 50%; right: 4px; top: calc(env(safe-area-inset-top) + 12px); z-index: 5; display: block; padding: 12px; text-align: center; background: #5CFFB0; color: #000; border-radius: 10px; font-weight: 700; text-decoration: none; }
-      #envp { position: fixed; top: 0; left: 0; width: 0; height: 0; visibility: hidden;
-        padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+      html, body { margin: 0; background: #03060F; color: #E8F0FF; font: 15px/1.45 -apple-system, system-ui, sans-serif; }
+      main { padding: calc(env(safe-area-inset-top) + 16px) 18px calc(env(safe-area-inset-bottom) + 24px); max-width: 520px; margin: 0 auto; }
+      h1 { font-size: 24px; margin: 0 0 14px; }
+      .card { background: rgba(160,200,255,0.07); border: 1px solid rgba(160,200,255,0.18); border-radius: 16px; padding: 14px; margin-bottom: 14px; }
+      .row { display: flex; justify-content: space-between; gap: 10px; padding: 4px 0; }
+      .k { color: #9FB0CC; } .v { text-align: right; font-variant-numeric: tabular-nums; }
+      .ok { color: #5CFFB0; } .warn { color: #FFC857; }
+      button, a.btn { display: block; width: 100%; box-sizing: border-box; padding: 14px; border-radius: 12px; border: 0; font: 700 16px -apple-system, system-ui, sans-serif; text-align: center; text-decoration: none; margin-top: 10px; }
+      .primary { background: #5CFFB0; color: #03060F; } .ghost { background: rgba(160,200,255,0.12); color: #E8F0FF; }
+      small { color: #9FB0CC; display: block; margin-top: 8px; }
+      pre { white-space: pre-wrap; font-size: 12px; color: #9FB0CC; margin: 0; }
     </style>
   </head>
   <body>
-    <div class="bar" style="left:0%;   bottom:0; background:#ff5c5c"><div class="lab">A</div></div>
-    <div class="bar" style="left:10%;  height:100vh;  background:#ffb35c"><div class="lab">B</div></div>
-    <div class="bar" style="left:20%;  height:100dvh; background:#ffe95c"><div class="lab">C</div></div>
-    <div class="bar" style="left:30%;  height:100lvh; background:#7dff5c"><div class="lab">D</div></div>
-    <div class="bar" id="scr" style="left:40%; background:#5cc8ff"><div class="lab">E</div></div>
-    <div id="envp"></div>
-    <a id="back" href="./">← Back to Nutriscape</a>
-    <div id="info">Measuring…</div>
+    <main>
+      <h1>App check</h1>
+      <div class="card">
+        <div class="row"><span class="k">Version on this phone</span><span class="v" id="mine">Checking…</span></div>
+        <div class="row"><span class="k">Newest version online</span><span class="v" id="live">Checking…</span></div>
+        <div id="verdict" style="margin-top:8px"></div>
+        <button class="primary" id="force">Force update</button>
+        <small>Clears the app's saved copy of its own files and downloads the newest version. Your profile, food log, weights and supplements are kept: they're stored separately and aren't touched.</small>
+        <a class="btn ghost" href="./">← Back to Nutriscape</a>
+      </div>
+      <div class="card"><pre id="info">Measuring…</pre></div>
+    </main>
     <script>
-      function px(el, prop) { return Math.round(parseFloat(getComputedStyle(el)[prop]) || 0); }
-      function run() {
-        var full = Math.max(screen.width, screen.height);
-        document.getElementById('scr').style.height = full + 'px';
-        var e = document.getElementById('envp');
-        var bars = [].slice.call(document.querySelectorAll('.bar')).map(function (b) { return Math.round(b.getBoundingClientRect().height); });
-        var vv = window.visualViewport;
-        var lines = [
-          'Send me a screenshot of this whole screen.',
-          '',
-          'Home-screen app: ' + (navigator.standalone === true ? 'yes' : 'no') + ' / ' + (matchMedia('(display-mode: standalone)').matches ? 'standalone' : 'browser'),
-          'Screen: ' + screen.width + ' x ' + screen.height + ' @' + devicePixelRatio + 'x',
-          'innerHeight: ' + innerHeight + '  outer: ' + outerHeight,
-          'clientHeight: ' + document.documentElement.clientHeight,
-          'visualViewport: ' + (vv ? Math.round(vv.height) + ' (top ' + Math.round(vv.offsetTop) + ')' : 'n/a'),
-          'safe area T/B: ' + px(e, 'paddingTop') + ' / ' + px(e, 'paddingBottom') + '  L/R: ' + px(e, 'paddingLeft') + ' / ' + px(e, 'paddingRight'),
-          'bars A-E: ' + bars.join(', '),
-          '',
-          (navigator.userAgent.match(/OS [\d_]+/) || ['?'])[0].replace(/_/g, '.') + '  ' + (navigator.userAgent.match(/Version\/[\d.]+/) || [''])[0],
-        ];
-        document.getElementById('info').textContent = lines.join('\n');
+      var meta = /name="nutriscape-build" content="([^"]+)"/;
+      function setText(id, t, cls) { var el = document.getElementById(id); el.textContent = t; if (cls) el.className = 'v ' + cls; }
+      var mine = null, live = null;
+      function verdict() {
+        if (!mine || !live) return;
+        var v = document.getElementById('verdict');
+        if (mine === live) { v.className = 'ok'; v.textContent = '✓ You have the newest version.'; }
+        else { v.className = 'warn'; v.textContent = 'Your phone has an older version. Tap Force update.'; }
       }
-      run();
-      setTimeout(run, 500);
-      addEventListener('resize', run);
+      // What the installed app will open with: the start page saved for offline use.
+      (caches && caches.keys ? caches.keys() : Promise.resolve([])).then(function (keys) {
+        var mineKey = keys.filter(function (k) { return k.indexOf('nutriscape-') === 0; })[0];
+        if (!mineKey) { mine = 'none saved'; setText('mine', 'No offline copy yet'); verdict(); return; }
+        return caches.open(mineKey).then(function (c) { return c.match('./', { ignoreSearch: true }); }).then(function (r) { return r ? r.text() : ''; }).then(function (html) {
+          var m = html.match(meta); mine = m ? m[1] : 'older (no version label)'; setText('mine', mine); verdict();
+        });
+      }).catch(function () { setText('mine', 'Unknown'); });
+      fetch('./?update-check=' + Date.now(), { cache: 'no-store' }).then(function (r) { return r.text(); }).then(function (html) {
+        var m = html.match(meta); live = m ? m[1] : 'unknown'; setText('live', live); verdict();
+      }).catch(function () { setText('live', 'Offline'); });
+
+      document.getElementById('force').onclick = function () {
+        var b = this; b.textContent = 'Updating…'; b.disabled = true;
+        var regs = navigator.serviceWorker && navigator.serviceWorker.getRegistrations ? navigator.serviceWorker.getRegistrations() : Promise.resolve([]);
+        regs.then(function (rs) { return Promise.all(rs.map(function (r) { return r.unregister(); })); })
+          .then(function () { return caches.keys(); })
+          .then(function (keys) { return Promise.all(keys.filter(function (k) { return k.indexOf('nutriscape-') === 0; }).map(function (k) { return caches.delete(k); })); })
+          .catch(function () {})
+          .then(function () { location.replace('./?fresh=' + Date.now()); });
+      };
+
+      function px(el, prop) { return Math.round(parseFloat(getComputedStyle(el)[prop]) || 0); }
+      var probe = document.createElement('div');
+      probe.style.cssText = 'position:fixed;visibility:hidden;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)';
+      document.body.appendChild(probe);
+      var vv = window.visualViewport;
+      document.getElementById('info').textContent = [
+        'Home-screen app: ' + (navigator.standalone === true || matchMedia('(display-mode: standalone)').matches ? 'yes' : 'no (Safari tab)'),
+        'Screen: ' + screen.width + ' x ' + screen.height + ' @' + devicePixelRatio + 'x',
+        'innerHeight: ' + innerHeight + (vv ? '  visualViewport: ' + Math.round(vv.height) : ''),
+        'Safe area top/bottom: ' + px(probe, 'paddingTop') + ' / ' + px(probe, 'paddingBottom'),
+        (navigator.userAgent.match(/OS [\d_]+/) || ['?'])[0].replace(/_/g, '.') + '  ' + (navigator.userAgent.match(/Version\/[\d.]+/) || [''])[0],
+      ].join('\n');
     </script>
   </body>
 </html>

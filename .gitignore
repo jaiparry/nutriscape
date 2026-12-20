@@ -41,3 +41,6 @@ yarn-error.*
 /android
 public/zxing_reader.wasm
 __pycache__/
+
+# Test screenshots
+/*.png

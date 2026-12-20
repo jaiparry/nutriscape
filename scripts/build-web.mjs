@@ -22,8 +22,12 @@ function walk(dir) {
   });
 }
 
+// A readable build label (commit + UTC time) shown in the app and on the App check page.
+let commit = (process.env.GITHUB_SHA ?? '').slice(0, 7);
+if (!commit) { try { commit = execSync('git rev-parse --short HEAD').toString().trim(); } catch { commit = 'local'; } }
+const buildLabel = `${commit} · ${new Date().toISOString().slice(0, 16).replace('T', ' ')} UTC`;
 const indexPath = join(out, 'index.html');
-writeFileSync(indexPath, readFileSync(indexPath, 'utf8').replaceAll('__BASE__', base));
+writeFileSync(indexPath, readFileSync(indexPath, 'utf8').replaceAll('__BASE__', base).replaceAll('__BUILD__', buildLabel));
 
 writeFileSync(join(out, 'manifest.webmanifest'), JSON.stringify({
   name: 'Nutriscape',
@@ -81,10 +85,18 @@ self.addEventListener('fetch', (e) => {
   // The page's "is there a new version?" check must see the live site, never this cache.
   if (url.searchParams.has('update-check')) return;
 
+  // Other pages (App check) always come from the network and are never saved as the app's start page.
+  if (req.mode === 'navigate' && url.pathname.endsWith('.html') && !url.pathname.endsWith('/index.html')) {
+    e.respondWith(fetch(new Request(req, { cache: 'no-cache' })).catch(() => caches.match(SHELL, { ignoreSearch: true })));
+    return;
+  }
+
   if (req.mode === 'navigate') {
     // Fresh page when online (so updates arrive), cached app shell when not.
     e.respondWith(
-      fetch(req)
+      // no-cache: always ask the server (GitHub Pages lets browsers reuse a page for 10 minutes,
+      // which made "Tap to update" reload the same old version).
+      fetch(new Request(req, { cache: 'no-cache' }))
         .then((res) => {
           const copy = res.clone();
           if (res.ok) caches.open(CACHE).then((c) => c.put(SHELL, copy));

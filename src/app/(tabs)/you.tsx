@@ -210,8 +210,8 @@ export default function You() {
           <Glass style={{ flexDirection: 'row', alignItems: 'center', gap: S.md }}>
             <Icon name="info" color={C.textDim} />
             <View style={{ flex: 1 }}>
-              <Text style={F.heading}>Screen check</Text>
-              <Text style={F.small}>Shows how your phone sizes the app. Useful for fixing layout problems.</Text>
+              <Text style={F.heading}>App check & updates</Text>
+              <Text style={F.small}>Version {typeof document !== 'undefined' ? document.querySelector('meta[name="nutriscape-build"]')?.getAttribute('content') ?? 'unknown' : 'unknown'}. Compare with the newest version and force an update.</Text>
             </View>
             <Icon name="right" size={18} color={C.textDim} />
           </Glass>
