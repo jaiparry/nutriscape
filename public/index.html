@@ -67,7 +67,24 @@
           if (root) root.style.top = open ? vv.offsetTop + 'px' : '0px';
           document.documentElement.style.setProperty('--app-h', (open ? vv.height : window.innerHeight) + 'px');
         }
-        var fit = fitKeyboard;
+        // iPhone doesn't always report the final keyboard position (moving between
+        // boxes with the arrows, or its scroll-into-view, can skip the events), which
+        // left the app drawn too high with an empty dark band above the keyboard.
+        // So while a box is focused, keep re-checking a few times a second.
+        var last = '', idle = 0, timer = null;
+        function fit() {
+          fitKeyboard();
+          var now = (vv ? vv.offsetTop + ':' + vv.height : '') + ':' + window.innerHeight;
+          if (now !== last) { last = now; idle = 0; } else idle++;
+        }
+        function watch() {
+          if (timer) return;
+          timer = setInterval(function () {
+            fit();
+            if (!typing() && idle > 10) { clearInterval(timer); timer = null; }
+          }, 100);
+        }
+        window.addEventListener('focusin', watch);
         fit();
         window.addEventListener('resize', fit);
         window.addEventListener('orientationchange', function () { setTimeout(fit, 300); });
