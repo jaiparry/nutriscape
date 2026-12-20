@@ -5,7 +5,7 @@ import * as DocumentPicker from 'expo-document-picker';
 import { File, Paths } from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
 import { ACTIVITY_LABEL, bmi, computeTargets, energyTarget } from '../../nutrition/targets.ts';
-import { DAILY_LIFE_INFO, weekSummary, withWeek, WEEKDAYS, SESSION_INFO } from '../../nutrition/activity.ts';
+import { sessionShort, weekSummary, withWeek, WEEKDAYS } from '../../nutrition/activity.ts';
 import { dateKey } from '../../nutrition/totals.ts';
 import { isBackupFile, makeBackup, useApp } from '../../state/store.ts';
 import { useOfflineStatus } from '../../state/offline';
@@ -98,7 +98,7 @@ export default function You() {
     ['Weight', `${Math.round(profile.weightKg * 10) / 10} kg · BMI ${bmi(profile).toFixed(1)}`],
     ...(profile.waistCm || profile.bodyFatPct ? [['Body', [profile.waistCm && `Waist ${Math.round(profile.waistCm)} cm`, profile.bodyFatPct && `${profile.bodyFatPct}% body fat`].filter(Boolean).join(' · ')] as [string, string]] : []),
     ...(week && ws
-      ? ([['Daily life', DAILY_LIFE_INFO[week.dailyLife].title], ['Training', ws.training === 'none' ? 'Rest all week' : `${TRAINING[ws.training]}, ${ws.hours} h/week (from your week)`]] as [string, string][])
+      ? ([['Usual steps', `About ${week.usualSteps.toLocaleString('en-GB')} a day`], ['Training', ws.training === 'none' ? 'Rest all week' : `${TRAINING[ws.training]}, ${ws.hours} h/week (from your week)`]] as [string, string][])
       : ([['Activity', ACTIVITY_LABEL[profile.activity].title], ['Training', profile.training === 'none' ? TRAINING.none : `${TRAINING[profile.training]}, ~${profile.trainingHoursPerWeek} h/week`]] as [string, string][])),
     ['Goal', GOAL[profile.goal]],
     ['Diet', DIET[profile.diet]],
@@ -164,7 +164,7 @@ export default function You() {
                 <View key={d} style={styles.kv}>
                   <Text style={F.small}>{d}</Text>
                   <Text style={[F.body, { fontSize: 14, flexShrink: 1, textAlign: 'right' }]} numberOfLines={1}>
-                    {week.days[i].length ? week.days[i].map((s) => `${SESSION_INFO[s.kind].title} ${s.minutes}′`).join(' + ') : 'Rest'}
+                    {week.days[i].length ? week.days[i].map(sessionShort).join(' + ') : 'Rest'}
                   </Text>
                 </View>
               ))}

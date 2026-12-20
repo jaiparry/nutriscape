@@ -42,9 +42,9 @@ test('every number is finite and non-negative, and min <= target <= max', () => 
   }
 });
 
-test('Mifflin–St Jeor matches the published formula', () => {
-  assert.equal(bmr(man), 10 * 80 + 6.25 * 180 - 5 * 25 + 5); // 1805
-  assert.equal(bmr(woman), 10 * 62 + 6.25 * 165 - 5 * 34 - 161);
+test('Henry equations (SACN 2011, Table 18) match the published coefficients', () => {
+  assert.equal(bmr(man), 14.4 * 80 + 313 * 1.8 + 113);
+  assert.equal(bmr(woman), 8.18 * 62 + 502 * 1.65 - 11.6);
 });
 
 test('energy goals shift the target the right way, never below resting needs', () => {
@@ -52,7 +52,9 @@ test('energy goals shift the target the right way, never below resting needs', (
   assert.ok(energyTarget({ ...man, goal: 'gain' }).target > maintain);
   assert.ok(energyTarget({ ...man, goal: 'lose' }).target < maintain);
   const tinyLoser = { ...woman, weightKg: 48, heightCm: 152, activity: 'sedentary' as const, goal: 'lose' as const };
-  assert.ok(energyTarget(tinyLoser).target >= bmr(tinyLoser) * 1.1 - 1);
+  const e = energyTarget(tinyLoser);
+  assert.equal(e.target, e.tdee - 600);
+  if (e.target < e.bmr) assert.match(e.why.join(' '), /below your resting needs/);
 });
 
 test('pregnancy pauses weight-loss deficits', () => {
@@ -115,11 +117,11 @@ test('status classification', () => {
   assert.equal(statusFor(t.energy.max! + 1, t.energy), 'over');
 });
 
-test('creatine adds water and gets its own target only when taken', () => {
+test('creatine gets its own target only when taken, and adds no unsourced water', () => {
   const p = man;
   const without = computeTargets(p);
   const withC = computeTargets(p, { creatinePerDay: 5 });
-  assert.equal(withC.water.target! - without.water.target!, 500);
+  assert.equal(withC.water.target, without.water.target);
   assert.equal(without.creatine.kind, 'info');
   assert.equal(withC.creatine.kind, 'reach');
   assert.equal(computeTargets(p, { creatinePerDay: 1 }).water.target, without.water.target);

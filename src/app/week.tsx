@@ -5,7 +5,7 @@
 import React, { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { router } from 'expo-router';
-import { DAILY_LIFE_INFO, DailyLife, dailyLifeFromActivity, emptyWeek, TrainingWeek, WEEKDAYS, weekSummary } from '../nutrition/activity.ts';
+import { emptyWeek, normaliseWeek, STEP_OPTIONS, stepsFromActivity, type TrainingWeek, WEEKDAYS, weekSummary } from '../nutrition/activity.ts';
 import { computeTargets } from '../nutrition/targets.ts';
 import { useApp } from '../state/store.ts';
 import { C, F, S } from '../theme/theme.ts';
@@ -21,7 +21,7 @@ export default function WeekEditor() {
   const profile = useApp((s) => s.profile);
   const saved = useApp((s) => s.week);
   const setWeek = useApp((s) => s.setWeek);
-  const [draft, setDraft] = useState<TrainingWeek>(() => saved ?? emptyWeek(profile ? dailyLifeFromActivity(profile.activity) : 'mixed'));
+  const [draft, setDraft] = useState<TrainingWeek>(() => normaliseWeek(saved) ?? emptyWeek(profile ? stepsFromActivity(profile.activity) : 7500));
   const [adding, setAdding] = useState<number | null>(null);
 
   const summary = useMemo(() => {
@@ -56,11 +56,11 @@ export default function WeekEditor() {
         </Text>
       </Glass>
 
-      <SectionTitle>Outside training</SectionTitle>
-      {(Object.keys(DAILY_LIFE_INFO) as DailyLife[]).map((k) => (
-        <Option key={k} title={DAILY_LIFE_INFO[k].title} detail={DAILY_LIFE_INFO[k].detail} selected={draft.dailyLife === k} onPress={() => setDraft((d) => ({ ...d, dailyLife: k }))} />
+      <SectionTitle>Usual steps outside training</SectionTitle>
+      {STEP_OPTIONS.map((o) => (
+        <Option key={o.steps} title={o.title} detail={o.detail} selected={draft.usualSteps === o.steps} onPress={() => setDraft((d) => ({ ...d, usualSteps: o.steps }))} />
       ))}
-      <Text style={[F.small, { marginTop: S.xs }]}>You can type in your real steps for any day on the Today screen.</Text>
+      <Text style={[F.small, { marginTop: S.xs }]}>Your iPhone's Health app shows your daily average under Steps. The first 5,000 are already part of your base; only steps beyond that add calories. You can type in your real steps for any day on the Today screen.</Text>
 
       <SectionTitle>Each day</SectionTitle>
       {WEEKDAYS.map((name, i) => (
@@ -82,7 +82,7 @@ export default function WeekEditor() {
       ))}
 
       <Text style={[F.small, { marginTop: S.md }]}>
-        Calories per session are estimates from the Compendium of Physical Activities, and every body is different. Watch your weight over 2–3 weeks: if it moves faster or slower than your goal, adjust your sessions’ intensity.
+        Session calories use MET values from the 2024 Adult Compendium of Physical Activities, on top of resting needs from the Henry equations (SACN 2011). They're averages measured in groups of people: yours can differ by a few hundred kcal a day. Watch your weight over 2–3 weeks and use Adjust calories on the You tab if it moves faster or slower than your goal.
       </Text>
       <Button title="Save week" onPress={save} style={{ marginTop: S.xl }} />
       {saved && (

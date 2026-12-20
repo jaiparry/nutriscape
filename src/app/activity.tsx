@@ -5,7 +5,7 @@
 import React, { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
-import { DAILY_LIFE_INFO, weekdayIndex, WEEKDAYS } from '../nutrition/activity.ts';
+import { weekdayIndex, WEEKDAYS } from '../nutrition/activity.ts';
 import { dateKey, parseDateKey } from '../nutrition/totals.ts';
 import { useApp } from '../state/store.ts';
 import { useDay } from '../state/useDay.ts';
@@ -50,7 +50,7 @@ export default function DayActivityScreen() {
     );
   }
 
-  const usual = DAILY_LIFE_INFO[week.dailyLife].steps;
+  const usual = week.usualSteps;
   const setSessions = (sessions: typeof plan.sessions) => { setDay(date, { sessions }); };
 
   return (

@@ -3,7 +3,7 @@ import { Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-nati
 import { router } from 'expo-router';
 import { GROUPS, NUTRIENT_BY_ID, NUTRIENTS, NutrientGroup, formatAmount } from '../../nutrition/nutrients.ts';
 import { combinedAmount, dateKey, MEALS, mealEnergy, parseDateKey, shiftDate, supplementTaken } from '../../nutrition/totals.ts';
-import { SESSION_INFO } from '../../nutrition/activity.ts';
+import { sessionShort } from '../../nutrition/activity.ts';
 import { fillFraction } from '../../nutrition/targets.ts';
 import { usePhoto } from '../../state/photos';
 import { useApp } from '../../state/store.ts';
@@ -93,7 +93,7 @@ export default function Today() {
           <Icon name="flash" size={18} color={plan.trainingDay ? C.aurora : C.textDim} />
           <View style={{ flex: 1 }}>
             <Text style={[F.body, { fontWeight: '600', fontSize: 15 }]} numberOfLines={1}>
-              {plan.sessions.length ? plan.sessions.map((s) => `${SESSION_INFO[s.kind].title} ${s.minutes} min`).join(' + ') : 'Rest day'}
+              {plan.sessions.length ? plan.sessions.map(sessionShort).join(' + ') : 'Rest day'}
             </Text>
             <Text style={F.small} numberOfLines={1}>
               {plan.steps ? `${plan.steps.toLocaleString('en-GB')} steps` : 'Tap to change or add steps'}{plan.changed ? ' · changed for this day' : ''}

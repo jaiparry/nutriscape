@@ -26,7 +26,7 @@ export const SUPPLEMENT_PRESETS: { name: string; perDose: NutrientAmounts; note?
   { name: 'Folic acid 400 µg', perDose: { folate: 400 }, note: 'Advised for anyone who could become pregnant.' },
   { name: 'Calcium 600 mg + vitamin D 10 µg', perDose: { calcium: 600, vitD: 10 } },
   { name: 'Iodine 150 µg', perDose: { iodine: 150 } },
-  { name: 'Creatine monohydrate 5 g', perDose: { creatine: 5 }, note: 'Adds 500 ml to your water target while it’s switched on.' },
+  { name: 'Creatine monohydrate 5 g', perDose: { creatine: 5 }, note: 'Counted against the ISSN 3–5 g a day; up to about 0.1 g per kg for heavier lifters.' },
   { name: 'Electrolyte tablet (typical)', perDose: { sodium: 300, potassium: 150, magnesium: 25, calcium: 15 }, note: 'For long or sweaty sessions. Brands vary a lot: edit to match your label.', when: 'training' },
   { name: 'Rehydration sachet (e.g. Dioralyte)', perDose: { sodium: 276, potassium: 156, chloride: 355, carbs: 3.6, sugars: 3.6, energy: 15 }, note: 'For diarrhoea or vomiting. One sachet in 200 ml water.' },
   { name: 'High-sodium electrolyte mix (1 g sodium)', perDose: { sodium: 1000, potassium: 200, magnesium: 60 }, note: 'For long, hot or very sweaty sessions only. Too much salt for a rest day.', when: 'training' },

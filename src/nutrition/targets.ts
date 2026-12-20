@@ -20,7 +20,7 @@
  *  info   – tracked and explained, no target (e.g. cholesterol, non-essential amino acids).
  */
 
-import { DAILY_LIFE_INFO, LIFE_FACTOR, dayEnergy, type DayEnergy, type Session, sessionKcal, sessionLabel, type TrainingWeek, withWeek } from './activity.ts';
+import { BASE_PAL, BASE_STEPS, SWEAT_SODIUM_MG_PER_L, activityOf, dayEnergy, type DayEnergy, type Session, sessionKcal, sessionLabel, type TrainingWeek, withWeek } from './activity.ts';
 
 export type Sex = 'male' | 'female';
 export type Activity = 'sedentary' | 'light' | 'moderate' | 'very' | 'athlete';
@@ -69,13 +69,19 @@ export interface Target {
   why?: string[];
 }
 
+/**
+ * Physical activity levels measured by doubly labelled water in UK-relevant adults
+ * (SACN 2011 Dietary Reference Values for Energy, Table 7, trimmed data):
+ * 10th centile 1.40, 25th 1.49, median 1.63, 75th 1.78, 90th 1.96.
+ */
 export const ACTIVITY_PAL: Record<Activity, number> = {
   sedentary: 1.4,
-  light: 1.55,
-  moderate: 1.7,
-  very: 1.85,
-  athlete: 2.0,
+  light: 1.49,
+  moderate: 1.63,
+  very: 1.78,
+  athlete: 1.96,
 };
+const PAL_CENTILE: Record<Activity, string> = { sedentary: '10th', light: '25th', moderate: 'middle (50th)', very: '75th', athlete: '90th' };
 
 export const ACTIVITY_LABEL: Record<Activity, { title: string; detail: string }> = {
   sedentary: { title: 'Mostly sitting', detail: 'Desk job, little walking, no regular exercise' },
@@ -85,10 +91,20 @@ export const ACTIVITY_LABEL: Record<Activity, { title: string; detail: string }>
   athlete: { title: 'Athlete', detail: 'Training twice a day, or very heavy manual work' },
 };
 
-/** Mifflin–St Jeor resting energy expenditure, kcal/day. */
+/**
+ * Henry (2005) resting energy equations, as adopted by SACN 2011 (Table 18) for the UK.
+ * kcal/day = a × weight (kg) + b × height (m) + c.
+ */
+const HENRY: Record<Sex, [maxAge: number, a: number, b: number, c: number][]> = {
+  male: [[18, 15.6, 266, 299], [30, 14.4, 313, 113], [60, 11.4, 541, -137], [Infinity, 11.4, 541, -256]],
+  female: [[18, 9.4, 249, 462], [30, 10.4, 615, -282], [60, 8.18, 502, -11.6], [Infinity, 8.52, 421, 10.7]],
+};
 export function bmr(p: Pick<Profile, 'sex' | 'weightKg' | 'heightCm' | 'age'>): number {
-  const base = 10 * p.weightKg + 6.25 * p.heightCm - 5 * p.age;
-  return p.sex === 'male' ? base + 5 : base - 161;
+  const [, a, b, c] = HENRY[p.sex].find(([max]) => p.age < max)!;
+  return a * p.weightKg + b * (p.heightCm / 100) + c;
+}
+export function henryBand(age: number): string {
+  return age < 18 ? '10–17' : age < 30 ? '18–29' : age < 60 ? '30–59' : '60+';
 }
 
 export function bmi(p: Pick<Profile, 'weightKg' | 'heightCm'>): number {
@@ -156,38 +172,45 @@ export interface EnergyResult {
 
 export function energyTarget(p: Profile, act?: ActivityContext): EnergyResult {
   const rest = bmr(p);
+  const restWhy = `Resting needs ${fmt(rest)} kcal: the Henry equation for ${p.sex === 'male' ? 'men' : 'women'} aged ${henryBand(p.age)} (used by SACN for the UK), from your ${+p.weightKg.toFixed(1)} kg and ${Math.round(p.heightCm)} cm.`;
   let tdee: number;
   let why: string[];
   let day: DayEnergy | undefined;
   let range: EnergyResult['range'];
   let avgSweatMl: number | undefined;
+  const dayTotal = (d: DayEnergy) => d.base + d.stepsKcal + d.training;
   if (!act) {
-    tdee = rest * ACTIVITY_PAL[p.activity];
-    why = [`Resting needs about ${fmt(rest)} kcal (Mifflin–St Jeor), × ${ACTIVITY_PAL[p.activity]} for your activity = ${fmt(tdee)} kcal to maintain.`];
+    const pal = ACTIVITY_PAL[p.activity];
+    tdee = rest * pal;
+    why = [restWhy, `× ${pal}, the ${PAL_CENTILE[p.activity]} centile of measured UK activity levels (SACN 2011), = ${fmt(tdee)} kcal to maintain. Set up your training week for a day-by-day figure.`];
   } else {
-    const life = DAILY_LIFE_INFO[act.week.dailyLife];
-    const days = act.week.days.map((ss) => dayEnergy(rest, p.weightKg, act.week.dailyLife, ss));
-    const totals = days.map((d) => d.life + d.training);
+    const days = act.week.days.map((ss) => dayEnergy(rest, p.weightKg, act.week.usualSteps, ss));
+    const totals = days.map(dayTotal);
     range = { low: Math.round(Math.min(...totals)), high: Math.round(Math.max(...totals)) };
     avgSweatMl = days.reduce((a, d) => a + d.sweatMl, 0) / 7;
     if (act.day) {
-      day = dayEnergy(rest, p.weightKg, act.week.dailyLife, act.day.sessions, act.day.steps);
-      tdee = day.life + day.training;
+      day = dayEnergy(rest, p.weightKg, act.week.usualSteps, act.day.sessions, act.day.steps);
+      tdee = dayTotal(day);
       why = [
-        `Daily life: resting needs ${fmt(rest)} kcal × ${LIFE_FACTOR}${life.bonus ? ` + ${Math.round(life.bonus * 100)}% for a physical job` : ''}, plus ${day.measuredSteps ? `the ${fmt(day.lifeSteps)} steps you entered` : `about ${fmt(day.lifeSteps)} steps (${life.title.toLowerCase()})`} = ${fmt(day.life)} kcal.`,
-        day.training > 0
-          ? `Training: ${day.sessions.map((s) => `${sessionLabel(s)} (+${fmt(sessionKcal(s, p.weightKg))} kcal)`).join('; ')}.`
-          : 'Rest day: no training calories. Your other targets stay the same, so keep protein up: muscles rebuild on rest days.',
+        restWhy,
+        `× ${BASE_PAL} for a day with little movement (the lowest 10% of activity levels measured in UK adults, SACN 2011) = ${fmt(day.base)} kcal. That covers about ${fmt(BASE_STEPS)} steps of ordinary moving around.`,
+        day.extraSteps > 0
+          ? `+${fmt(day.stepsKcal)} kcal for ${fmt(day.extraSteps)} steps beyond that (${day.measuredSteps ? 'from the steps you entered' : 'from your usual steps'}), walked at 100 steps a minute, which measures as 3 METs (CADENCE-Adults study).`
+          : `No extra for steps: ${day.measuredSteps ? 'the steps you entered are' : 'your usual steps are'} within the ${fmt(BASE_STEPS)} already counted.`,
+        day.sessions.length
+          ? `Training: ${day.sessions.map((s) => `${sessionLabel(s)} (${activityOf(s).met} METs, Compendium code ${activityOf(s).code}) +${fmt(sessionKcal(s, p.weightKg, rest))} kcal`).join('; ')}. Each session counts only what it burns above the baseline you'd have burnt anyway in that time.`
+          : 'Rest day: no training calories. Protein, vitamins and minerals stay the same: muscles rebuild on rest days.',
         `= ${fmt(tdee)} kcal to maintain on this day.`,
       ];
-      if (day.measuredSteps && day.sessions.some((s) => s.kind === 'run' || s.kind === 'walk' || s.kind === 'team')) {
+      if (day.measuredSteps && day.sessions.some((s) => activityOf(s).stepsPerMin)) {
         why.push('Steps taken during runs, walks and matches are taken off your step count, because the session already counts them.');
       }
     } else {
       tdee = totals.reduce((a, b) => a + b, 0) / 7;
-      why = [`Your usual week averages ${fmt(tdee)} kcal a day to maintain: about ${fmt(range.low)} on your lightest day and ${fmt(range.high)} on your hardest. Each day's target follows that day's training.`];
+      why = [restWhy, `Your usual week averages ${fmt(tdee)} kcal a day to maintain: ${fmt(range.low)} on your lightest day and ${fmt(range.high)} on your hardest. Each day's target follows that day's training and steps.`];
     }
   }
+  why.push('Any equation can be out by a few hundred kcal for one person (SACN: daily activity alone varies by about ±15% between people). Your weight trend over 2–3 weeks is the real test; use Adjust calories to correct it.');
   const adjust = Math.round(p.calorieAdjust ?? 0);
   if (adjust) {
     tdee += adjust;
@@ -198,25 +221,24 @@ export function energyTarget(p: Profile, act?: ActivityContext): EnergyResult {
   const pregnantOrFeeding = p.lifeStage !== 'none';
   if (!pregnantOrFeeding) {
     if (p.goal === 'lose') {
-      // ~20% deficit, but never below resting needs × 1.1.
-      target = Math.max(tdee * 0.8, rest * 1.1);
-      why.push('Reduced by about 20% to lose roughly 0.5 kg a week without losing muscle.');
+      target = tdee - 600;
+      why.push('−600 kcal to lose weight, the deficit the NHS weight-loss plan uses (about 0.5 kg a week).');
+      if (target < rest) why.push(`This is below your resting needs (${fmt(rest)} kcal). Losing more slowly, or eating at your resting needs and moving more, is easier to keep up and holds on to more muscle.`);
     } else if (p.goal === 'gain') {
-      // Lean gain: about 0.25–0.5% of body weight a month for most lifters needs only ~200–300 kcal extra.
-      const surplus = Math.min(tdee * 0.1, 250);
+      const surplus = tdee * 0.1;
       target = tdee + surplus;
-      why.push(`+${fmt(surplus)} kcal, a lean surplus for muscle gain. More mostly adds fat, not muscle.`);
+      why.push(`+10% (${fmt(surplus)} kcal) to build muscle: the low end of the 10–20% surplus in Iraki et al. 2019, aiming for 0.25–0.5% of body weight a week. A larger surplus mostly adds fat (Helms et al. 2023). If you gain faster than that, lower it.`);
     }
   }
   if (p.lifeStage === 'pregnant3') {
-    target += 200;
-    why.push('+200 kcal for the third trimester of pregnancy (SACN).');
+    target += 191;
+    why.push('+191 kcal (0.8 MJ) for the third trimester of pregnancy (SACN 2011). No extra is advised earlier in pregnancy.');
   } else if (p.lifeStage === 'breastfeeding') {
     target += 330;
-    why.push('+330 kcal while breastfeeding (SACN).');
+    why.push('+330 kcal while breastfeeding (SACN 2011).');
   }
-  if ((p.lifeStage !== 'none') && p.goal !== 'maintain') {
-    why.push('Weight-change goals are paused during pregnancy and breastfeeding.');
+  if (pregnantOrFeeding && p.goal !== 'maintain') {
+    why.push('Weight-change goals are paused during pregnancy and breastfeeding: SACN advises against trying to lose weight then.');
   }
   return { target: Math.round(target), tdee: Math.round(tdee), bmr: Math.round(rest), why, day, range, avgSweatMl };
 }
@@ -272,7 +294,7 @@ export function computeTargets(p0: Profile, extras: TargetExtras = {}): Record<s
   const plantBased = p.diet === 'vegan' || p.diet === 'vegetarian';
 
   // ── Energy & macros ──
-  t.energy = { kind: 'range', target: kcal, min: Math.round(kcal * 0.92), max: Math.round(kcal * 1.08), source: act ? 'Mifflin–St Jeor; training from the Compendium of Physical Activities' : 'Mifflin–St Jeor × activity (SACN 2011 PAL values)', why: e.why };
+  t.energy = { kind: 'range', target: kcal, min: Math.round(kcal * 0.92), max: Math.round(kcal * 1.08), source: act ? 'Henry equations (SACN 2011); activities from the 2024 Adult Compendium of Physical Activities' : 'Henry equations × measured activity levels (SACN 2011)', why: e.why };
 
   const ppk = proteinPerKg(p);
   let protein = ppk.target * kg;
@@ -367,12 +389,12 @@ export function computeTargets(p0: Profile, extras: TargetExtras = {}): Record<s
   t.calcium = { kind: 'reach', target: (b === 'teen' ? bySex(p, 1000, 800) : 700) + (feeding ? 550 : 0), min: b === 'teen' ? bySex(p, 480, 450) : 400, max: 2500, supplementMax: 1500, source: 'UK RNI / LRNI; EFSA UL 2,500 mg; NHS supplement limit 1,500 mg' };
   t.phosphorus = { kind: 'reach', target: (b === 'teen' ? bySex(p, 775, 625) : 550) + (feeding ? 440 : 0), max: 4000, supplementMax: 250, source: 'UK RNI; US UL 4 g total; NHS supplement limit 250 mg' };
   t.magnesium = { kind: 'reach', target: (b === 'teen' ? 300 : bySex(p, 300, 270)) + (feeding ? 50 : 0), min: b === 'teen' ? bySex(p, 190, 180) : bySex(p, 190, 150), supplementMax: 400, source: 'UK RNI / LRNI; NHS: 400 mg supplement limit', why: ['No limit from food: only supplements cause problems.'] };
-  // Sweat holds roughly 0.5–1.5 g sodium per litre; on very sweaty days, raise the day's limit by about 0.8 g per litre.
+  // Whole-body sweat averages 35.9 mmol/L sodium (Baker et al. 2015) ≈ 826 mg per litre.
   const sweatL = (e.day?.sweatMl ?? 0) / 1000;
-  const sodiumExtra = sweatL >= 1 ? Math.round((sweatL * 800) / 100) * 100 : 0;
+  const sodiumExtra = Math.round((sweatL * SWEAT_SODIUM_MG_PER_L) / 50) * 50;
   t.sodium = { kind: 'limit', max: 2400 + sodiumExtra, min: 575, target: 1600, source: 'SACN: max 6 g salt (2.4 g sodium); UK RNI 1.6 g, LRNI 575 mg',
     why: sodiumExtra > 0
-      ? [`Raised by ${fmt(sodiumExtra)} mg on this day to replace salt lost in about ${sweatL.toFixed(1)} L of sweat. The usual 2,400 mg limit is about long-term blood pressure; sweat losses are extra.`]
+      ? [`Raised by ${fmt(sodiumExtra)} mg on this day to replace the sodium in about ${sweatL.toFixed(1)} L of sweat (on average ${SWEAT_SODIUM_MG_PER_L} mg per litre, Baker et al. 2015; individuals range roughly from half to double that). The usual 2,400 mg limit is about long-term blood pressure; sweat losses are extra.`]
       : p.training !== 'none' && p.trainingHoursPerWeek >= 7 ? ['You train a lot; on long, sweaty sessions you lose extra sodium, so slightly going over is fine on those days.'] : undefined };
   t.potassium = { kind: 'reach', target: 3500, min: 2000, supplementMax: 3700, source: 'UK RNI / LRNI; NHS: 3.7 g supplement limit' };
   t.chloride = { kind: 'info', target: 2500, source: 'UK RNI 2.5 g (tracks with sodium)' };
@@ -434,15 +456,16 @@ export function computeTargets(p0: Profile, extras: TargetExtras = {}): Record<s
     const extra = Math.round(sweat / 50) * 50;
     water += extra;
     if (extra > 0) waterWhy.push(e.day ? `+${fmt(extra)} ml to replace sweat from this day’s training. Drink it during and after.` : `+${fmt(extra)} ml, your usual week’s training sweat spread over 7 days. Training days need more, rest days less.`);
+    if (extra > 0) waterWhy.push('Sweat is estimated from effort: 0.71 L an hour at an average of 5.9 METs in temperate conditions (Chen et al. 2026), scaled by each activity’s METs, since energy used is the main predictor of sweat (Baker 2022). Heat, kit and your own body can double or halve it.');
   } else if (p.trainingHoursPerWeek > 0) {
-    const extra = Math.round((p.trainingHoursPerWeek * 500) / 7 / 50) * 50;
+    // Without a week: 0.71 L per hour of training (Chen et al. 2026, temperate conditions), spread over 7 days.
+    const extra = Math.round((p.trainingHoursPerWeek * 710) / 7 / 50) * 50;
     water += extra;
-    if (extra > 0) waterWhy.push(`+${extra} ml a day to replace sweat from about ${p.trainingHoursPerWeek} h of training a week.`);
+    if (extra > 0) waterWhy.push(`+${extra} ml a day to replace sweat from about ${p.trainingHoursPerWeek} h of training a week, at about 0.71 L an hour (Chen et al. 2026).`);
   }
   const creatine = extras.creatinePerDay ?? 0;
   if (creatine >= 2) {
-    water += 500;
-    waterWhy.push('+500 ml because you take creatine, which pulls extra water into your muscles. There is no official figure for this: it’s a common, cautious allowance. Studies haven’t found creatine dehydrates people.');
+    waterWhy.push('Creatine: no extra added. It moves water into your muscles (often 1–2 kg on the scale in the first weeks), but studies have not found that it dehydrates people or raises fluid needs, and no guideline sets an amount. Thirst and pale urine are a fine guide.');
   }
   t.water = { kind: 'reach', target: water, source: 'EFSA adequate intake (total water)', why: waterWhy };
   if (creatine > 0) {

@@ -6,7 +6,7 @@ import { useEffect, useState } from 'react';
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 import type { Profile } from '../nutrition/targets.ts';
-import type { DayActivity, TrainingWeek } from '../nutrition/activity.ts';
+import { type DayActivity, normaliseSession, normaliseWeek, type TrainingWeek } from '../nutrition/activity.ts';
 import type { FoodSnapshot, LogEntry, Meal, Supplement } from '../nutrition/totals.ts';
 import { kv } from './storage';
 import { compact, expand } from './compact.ts';
@@ -73,6 +73,15 @@ const initial = {
   weekPromptHidden: false,
 };
 
+/** Saved weeks from before activities were Compendium entries ({kind, intensity}, dailyLife) are converted on load. */
+function upgradeActivity<T extends { week?: TrainingWeek | null; dayActivity?: Record<string, DayActivity> }>(st: T): T {
+  const dayActivity: Record<string, DayActivity> = {};
+  for (const [d, a] of Object.entries(st.dayActivity ?? {})) {
+    dayActivity[d] = a.sessions ? { ...a, sessions: a.sessions.map(normaliseSession) } : a;
+  }
+  return { ...st, week: normaliseWeek(st.week), dayActivity };
+}
+
 export const useApp = create<AppState>()(
   persist(
     (set, get) => ({
@@ -109,7 +118,7 @@ export const useApp = create<AppState>()(
       },
       saveCustomFood: (food) =>
         set({ customFoods: [food, ...get().customFoods.filter((f) => f.id !== food.id)] }),
-      importBackup: (b) => set({ ...initial, ...b.data, geminiKey: get().geminiKey }),
+      importBackup: (b) => set(upgradeActivity({ ...initial, ...b.data, geminiKey: get().geminiKey })),
       resetAll: () => set({ ...initial }),
       setGeminiKey: (geminiKey) => set({ geminiKey: geminiKey.trim() }),
       setWeek: (week) => set({ week }),
@@ -133,7 +142,7 @@ export const useApp = create<AppState>()(
       // Each food's ~70 nutrient values are stored once, not once per log entry:
       // years of logging then stay well under a megabyte.
       partialize: (s) => ({ ...compact(s), geminiKey: s.geminiKey }) as unknown as AppState,
-      merge: (persisted, current) => ({ ...current, ...expand(persisted as Compact) }),
+      merge: (persisted, current) => upgradeActivity({ ...current, ...expand(persisted as Compact) }),
       migrate: (old, version) => (version < 2 ? compact(old as AppState) : old) as unknown as AppState,
     },
   ),
