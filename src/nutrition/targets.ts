@@ -20,7 +20,7 @@
  *  info   – tracked and explained, no target (e.g. cholesterol, non-essential amino acids).
  */
 
-import { DAILY_LIFE_INFO, dayEnergy, type DayEnergy, type Session, sessionKcal, sessionLabel, type TrainingWeek, withWeek } from './activity.ts';
+import { DAILY_LIFE_INFO, LIFE_FACTOR, dayEnergy, type DayEnergy, type Session, sessionKcal, sessionLabel, type TrainingWeek, withWeek } from './activity.ts';
 
 export type Sex = 'male' | 'female';
 export type Activity = 'sedentary' | 'light' | 'moderate' | 'very' | 'athlete';
@@ -48,6 +48,8 @@ export interface Profile {
   waistCm?: number;
   /** Optional: from a scan, calipers or a smart scale (least reliable). */
   bodyFatPct?: number;
+  /** kcal added to (or taken off) maintenance, from how your weight actually responds. */
+  calorieAdjust?: number;
 }
 
 export type TargetKind = 'reach' | 'range' | 'limit' | 'info';
@@ -172,7 +174,7 @@ export function energyTarget(p: Profile, act?: ActivityContext): EnergyResult {
       day = dayEnergy(rest, p.weightKg, act.week.dailyLife, act.day.sessions, act.day.steps);
       tdee = day.life + day.training;
       why = [
-        `Daily life: resting needs ${fmt(rest)} kcal × 1.4${life.bonus ? ` + ${Math.round(life.bonus * 100)}% for a physical job` : ''}, plus ${day.measuredSteps ? `the ${fmt(day.lifeSteps)} steps you entered` : `about ${fmt(day.lifeSteps)} steps (${life.title.toLowerCase()})`} = ${fmt(day.life)} kcal.`,
+        `Daily life: resting needs ${fmt(rest)} kcal × ${LIFE_FACTOR}${life.bonus ? ` + ${Math.round(life.bonus * 100)}% for a physical job` : ''}, plus ${day.measuredSteps ? `the ${fmt(day.lifeSteps)} steps you entered` : `about ${fmt(day.lifeSteps)} steps (${life.title.toLowerCase()})`} = ${fmt(day.life)} kcal.`,
         day.training > 0
           ? `Training: ${day.sessions.map((s) => `${sessionLabel(s)} (+${fmt(sessionKcal(s, p.weightKg))} kcal)`).join('; ')}.`
           : 'Rest day: no training calories. Your other targets stay the same, so keep protein up: muscles rebuild on rest days.',
@@ -186,6 +188,12 @@ export function energyTarget(p: Profile, act?: ActivityContext): EnergyResult {
       why = [`Your usual week averages ${fmt(tdee)} kcal a day to maintain: about ${fmt(range.low)} on your lightest day and ${fmt(range.high)} on your hardest. Each day's target follows that day's training.`];
     }
   }
+  const adjust = Math.round(p.calorieAdjust ?? 0);
+  if (adjust) {
+    tdee += adjust;
+    if (range) range = { low: range.low + adjust, high: range.high + adjust };
+    why.push(`${adjust > 0 ? '+' : '−'}${fmt(Math.abs(adjust))} kcal: your own adjustment, from how your weight has actually responded.`);
+  }
   let target = tdee;
   const pregnantOrFeeding = p.lifeStage !== 'none';
   if (!pregnantOrFeeding) {
@@ -194,8 +202,10 @@ export function energyTarget(p: Profile, act?: ActivityContext): EnergyResult {
       target = Math.max(tdee * 0.8, rest * 1.1);
       why.push('Reduced by about 20% to lose roughly 0.5 kg a week without losing muscle.');
     } else if (p.goal === 'gain') {
-      target = tdee * 1.1;
-      why.push('Increased by 10%, a lean surplus that supports muscle gain while limiting fat gain.');
+      // Lean gain: about 0.25–0.5% of body weight a month for most lifters needs only ~200–300 kcal extra.
+      const surplus = Math.min(tdee * 0.1, 250);
+      target = tdee + surplus;
+      why.push(`+${fmt(surplus)} kcal, a lean surplus for muscle gain. More mostly adds fat, not muscle.`);
     }
   }
   if (p.lifeStage === 'pregnant3') {

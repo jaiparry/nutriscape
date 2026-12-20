@@ -19,7 +19,8 @@ test('weekday index starts on Monday', () => {
 });
 
 test('session calories use MET above resting', () => {
-  assert.equal(Math.round(sessionKcal(gym, 75)), 328); // (4.5 − 1) × 75 × 1.25
+  assert.equal(Math.round(sessionKcal(gym, 75)), 248); // (4 − 1.35) × 75 × 1.25: only what's above daily life
+  assert.ok(sessionKcal(bjj, 75) < 700); // a hard 90-min class, breaks included
   assert.ok(sessionKcal(bjj, 75) > sessionKcal(gym, 75));
 });
 
@@ -51,7 +52,7 @@ test('training days get more calories, carbs and water; protein and micronutrien
   const monRest = day('2026-12-21');
   const tueGym = day('2026-12-22');
   const wedBjj = day('2026-12-23');
-  assert.ok(tueGym.energy.target! - monRest.energy.target! > 300); // gym 328 × 1.1 for a gain goal
+  assert.ok(Math.abs(tueGym.energy.target! - monRest.energy.target! - 248) <= 1); // surplus is the same 250 on both days
   assert.ok(wedBjj.energy.target! > tueGym.energy.target!);
   assert.ok(tueGym.carbs.target! > monRest.carbs.target!);
   assert.ok(tueGym.water.target! > monRest.water.target!);
@@ -89,4 +90,16 @@ test('training-only supplements count on training days, and a tick flips the def
   assert.equal(supplementTaken(d3, ['d'], true), false);
   assert.equal(computeDayTotals([], [salts, d3], [], [], false).total.sodium, undefined);
   assert.equal(computeDayTotals([], [salts, d3], [], [], true).total.sodium, 500);
+});
+
+test('muscle-gain surplus is capped at 250 kcal, and the personal adjustment moves every day', () => {
+  const maintain = computeTargets({ ...me, goal: 'maintain' }, { activity: { week, day: { sessions: [bjj] } } }).energy.target!;
+  const gain = computeTargets(me, { activity: { week, day: { sessions: [bjj] } } }).energy.target!;
+  assert.equal(gain - maintain, 250);
+  const flat = { ...me, goal: 'maintain' as const };
+  const less = computeTargets({ ...flat, calorieAdjust: -300 }, { activity: { week, day: { sessions: [] } } });
+  assert.equal(less.energy.target, computeTargets(flat, { activity: { week, day: { sessions: [] } } }).energy.target! - 300);
+  assert.match(less.energy.why!.join(' '), /your own adjustment/);
+  const e = energyTarget(withWeek({ ...me, calorieAdjust: -300 }, week), { week });
+  assert.equal(e.range!.low, energyTarget(withWeek(me, week), { week }).range!.low - 300);
 });

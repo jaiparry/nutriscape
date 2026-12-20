@@ -5,8 +5,9 @@
  * vitamins and minerals don't: muscles repair on rest days too, and
  * micronutrient needs are set over weeks, not hours.
  *
- * Energy for a day = daily life (resting needs × 1.4, plus steps above about
- * 3,000) + each session's calories above resting (MET − 1 × kg × hours,
+ * Energy for a day = daily life (resting needs × 1.35, plus steps above about
+ * 3,000) + each session's calories above what daily life already counts for
+ * that time (MET − 1.35 × kg × hours, so the session isn't counted twice;
  * Compendium of Physical Activities 2024). Sports use a whole-session
  * average (warm-up, drilling and breaks included), not the all-out figure.
  */
@@ -37,13 +38,13 @@ export interface DayActivity {
 type Category = 'strength' | 'endurance' | 'mixed' | 'walk';
 
 export const SESSION_INFO: Record<SessionKind, { title: string; met: Record<Intensity, number>; category: Category; stepsPerMin: number; sweat: number }> = {
-  gym: { title: 'Gym / weights', met: { easy: 3.5, moderate: 4.5, hard: 6 }, category: 'strength', stepsPerMin: 0, sweat: 0.8 },
+  gym: { title: 'Gym / weights', met: { easy: 3, moderate: 4, hard: 5.5 }, category: 'strength', stepsPerMin: 0, sweat: 0.8 },
   run: { title: 'Running', met: { easy: 7, moderate: 9.8, hard: 11.5 }, category: 'endurance', stepsPerMin: 160, sweat: 1.2 },
   cycle: { title: 'Cycling', met: { easy: 5.5, moderate: 7.5, hard: 10 }, category: 'endurance', stepsPerMin: 0, sweat: 1 },
   swim: { title: 'Swimming', met: { easy: 5.8, moderate: 8.3, hard: 10 }, category: 'endurance', stepsPerMin: 0, sweat: 0.5 },
-  team: { title: 'Football / team sport', met: { easy: 4.5, moderate: 6.5, hard: 8.5 }, category: 'mixed', stepsPerMin: 90, sweat: 1.1 },
-  martial: { title: 'Martial arts / boxing', met: { easy: 4.5, moderate: 6.5, hard: 8.5 }, category: 'mixed', stepsPerMin: 30, sweat: 1.1 },
-  hiit: { title: 'HIIT / classes', met: { easy: 5, moderate: 7, hard: 8.5 }, category: 'mixed', stepsPerMin: 40, sweat: 1 },
+  team: { title: 'Football / team sport', met: { easy: 4.5, moderate: 6, hard: 7.5 }, category: 'mixed', stepsPerMin: 90, sweat: 1.1 },
+  martial: { title: 'Martial arts / boxing', met: { easy: 4, moderate: 5.5, hard: 7 }, category: 'mixed', stepsPerMin: 30, sweat: 1.1 },
+  hiit: { title: 'HIIT / classes', met: { easy: 4.5, moderate: 6, hard: 7.5 }, category: 'mixed', stepsPerMin: 40, sweat: 1 },
   walk: { title: 'Walk / hike', met: { easy: 3, moderate: 4.3, hard: 6 }, category: 'walk', stepsPerMin: 110, sweat: 0.6 },
   other: { title: 'Other', met: { easy: 3.5, moderate: 5, hard: 7 }, category: 'mixed', stepsPerMin: 0, sweat: 0.9 },
 };
@@ -77,9 +78,12 @@ export function sessionsFor(date: string, week: TrainingWeek, day?: DayActivity)
   return day?.sessions ?? week.days[weekdayIndex(date)] ?? [];
 }
 
-/** Calories above resting for one session. */
+/** Daily life is resting needs × this. A session only adds what it burns above that rate. */
+export const LIFE_FACTOR = 1.35;
+
+/** Extra calories for one session, on top of what daily life already counts for that time. */
 export function sessionKcal(s: Session, kg: number): number {
-  return (SESSION_INFO[s.kind].met[s.intensity] - 1) * kg * (s.minutes / 60);
+  return Math.max(SESSION_INFO[s.kind].met[s.intensity] - LIFE_FACTOR, 0) * kg * (s.minutes / 60);
 }
 
 export function sessionSweatMl(s: Session): number {
@@ -92,7 +96,7 @@ export function sessionLabel(s: Session): string {
 
 /** Calories above resting per step, about 0.0005 kcal per kg of body weight. */
 const KCAL_PER_STEP_PER_KG = 0.0005;
-/** Steps already covered by the ×1.4 for basic daily life. */
+/** Steps already covered by the ×1.35 for basic daily life. */
 const BASE_STEPS = 3000;
 
 export interface DayEnergy {
@@ -116,7 +120,7 @@ export function dayEnergy(bmr: number, kg: number, dailyLife: DailyLife, session
   // Typed-in steps include those taken during runs, walks and matches, which
   // the sessions already count, so take them out.
   const lifeSteps = measuredSteps ? Math.max(steps! - sessionSteps, 2000) : info.steps;
-  const life = bmr * (1.4 + info.bonus) + Math.max(lifeSteps - BASE_STEPS, 0) * KCAL_PER_STEP_PER_KG * kg;
+  const life = bmr * (LIFE_FACTOR + info.bonus) + Math.max(lifeSteps - BASE_STEPS, 0) * KCAL_PER_STEP_PER_KG * kg;
   const training = sessions.reduce((a, s) => a + sessionKcal(s, kg), 0);
   const sweatMl = sessions.reduce((a, s) => a + sessionSweatMl(s), 0);
   const enduranceMinutes = sessions.filter((s) => SESSION_INFO[s.kind].category === 'endurance').reduce((a, s) => a + s.minutes, 0);

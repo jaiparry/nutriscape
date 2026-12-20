@@ -40,6 +40,7 @@ export default function You() {
   const upsert = useApp((s) => s.upsertSupplement);
   const importBackup = useApp((s) => s.importBackup);
   const resetAll = useApp((s) => s.resetAll);
+  const setProfile = useApp((s) => s.setProfile);
   const [busy, setBusy] = useState(false);
   if (!profile) return null;
   const e = energyTarget(withWeek(profile, week), week ? { week } : undefined);
@@ -124,6 +125,26 @@ export default function You() {
           </View>
           <Button title="Edit" kind="ghost" small onPress={() => router.push('/onboarding?edit=1')} icon={<Icon name="edit" size={16} />} />
         </View>
+        <View style={styles.adjust}>
+          <View style={{ flex: 1 }}>
+            <Text style={[F.body, { fontWeight: '600', fontSize: 15 }]}>Adjust calories</Text>
+            <Text style={F.small}>{profile.calorieAdjust ? `${profile.calorieAdjust > 0 ? '+' : '−'}${Math.abs(profile.calorieAdjust)} kcal on every day` : 'No adjustment'}</Text>
+          </View>
+          {([-50, 50] as const).map((step) => (
+            <Pressable
+              key={step}
+              accessibilityLabel={step < 0 ? 'Fewer calories' : 'More calories'}
+              hitSlop={6}
+              onPress={() => { const v = Math.max(-800, Math.min(800, (profile.calorieAdjust ?? 0) + step)); setProfile({ ...profile, calorieAdjust: v || undefined }); }}
+              style={styles.stepBtn}
+            >
+              <Icon name={step < 0 ? 'minus' : 'plus'} size={18} color={C.text} />
+            </Pressable>
+          ))}
+        </View>
+        <Text style={[F.small, { marginTop: S.xs }]}>
+          Every calorie formula is an estimate, and people really do differ by a few hundred a day. Your weight is the real test: weigh yourself a few mornings a week. If you know you hold your weight on less, take it off here. Building muscle and your average hasn’t moved in 3 weeks? Add 100–150. Gaining more than about 0.5 kg a month? Take 100–150 off.
+        </Text>
         <View style={{ marginTop: S.md }}>
           {rows.map(([k, v]) => (
             <View key={k} style={styles.kv}>
@@ -232,6 +253,8 @@ export default function You() {
 }
 
 const styles = StyleSheet.create({
+  adjust: { flexDirection: 'row', alignItems: 'center', gap: S.sm, marginTop: S.md, paddingTop: S.md, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: C.hairline },
+  stepBtn: { width: 38, height: 38, borderRadius: 19, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(160,200,255,0.10)' },
   kv: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: 7, gap: S.lg, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: C.hairline },
   row: { flexDirection: 'row', alignItems: 'center', gap: S.md, paddingHorizontal: S.lg, paddingVertical: 14 },
   border: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: C.hairline },
