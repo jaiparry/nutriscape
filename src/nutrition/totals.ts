@@ -59,6 +59,8 @@ export interface Supplement {
   active: boolean;
   /** 'training': counted only on training days (e.g. electrolytes). Default: every day. */
   when?: 'daily' | 'training';
+  /** Barcode it was scanned from, if any. */
+  barcode?: string;
 }
 
 /**

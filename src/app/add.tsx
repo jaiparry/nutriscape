@@ -6,12 +6,13 @@ import React, { useDeferredValue, useEffect, useMemo, useRef, useState } from 'r
 import { ActivityIndicator, Animated, Image, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import * as ImagePicker from 'expo-image-picker';
-import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
+import { photoForAi, takePhoto } from '../ui/photo.ts';
 import { analyseDish, analysePhoto, describeError } from '../ai/gemini.ts';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { categoryEmoji, toSnapshot } from '../food/db.ts';
 import type { FoodRecord } from '../food/db.ts';
-import { completeBranded, lookupBarcode, searchProducts } from '../food/off.ts';
+import { completeBranded, isSupplementProduct, lookupBarcode, searchProducts } from '../food/off.ts';
+import { amountsFrom, readLabel } from '../ai/label.ts';
 import type { BrandedLite } from '../food/off.ts';
 import { normalise } from '../food/search.ts';
 import { defaultServing, resolveMeal, resolveSeen, withFood } from '../food/resolve.ts';
@@ -411,35 +412,93 @@ function DishHelper({ query, found, ownFoods, snapOf, date, onLog, onBuild }: {
 function ScanPanel({ onFound }: { onFound: (f: FoodSnapshot) => void }) {
   const db = useFoodDb();
   const saveCustomFood = useApp((s) => s.saveCustomFood);
+  const customFoods = useApp((s) => s.customFoods);
+  const supplementLibrary = useApp((s) => s.supplementLibrary);
+  const key = useApp((s) => s.geminiKey);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  /** A barcode we couldn't get nutrition for: offer to read the label. */
+  const [missing, setMissing] = useState<{ code: string; name?: string; brand?: string; supplement: boolean } | null>(null);
 
   const look = async (code: string) => {
     if (!db) return;
-    setBusy(true);
     setMessage(null);
-    const r = await lookupBarcode(code, db);
+    setMissing(null);
+    const clean = code.replace(/\D/g, '');
+    if (supplementLibrary[clean]) { router.push(`/supplement?barcode=${clean}`); return; }
+    const saved = customFoods.find((f) => f.barcode === clean);
+    if (saved) { tap('success'); onFound(saved); return; }
+    setBusy(true);
+    const r = await lookupBarcode(clean, db);
     setBusy(false);
     if (r.status === 'found') {
       tap('success');
       saveCustomFood(r.food); // kept on the device: works offline next time and appears in search
       onFound(r.food);
-    } else if (r.status === 'no-nutrition') {
-      setMessage(`Found “${r.name ?? 'this product'}”, but Open Food Facts has no nutrition info for it yet. Search for a similar food instead.`);
-    } else if (r.status === 'not-found') {
-      setMessage(`Barcode ${code} isn’t in Open Food Facts yet. Search for the food instead.`);
+    } else if (r.status === 'no-nutrition' || r.status === 'not-found') {
+      const info = r.status === 'no-nutrition' ? r : undefined;
+      setMissing({ code: clean, name: info?.name, brand: info?.brand, supplement: isSupplementProduct(info?.tags ?? []) });
     } else {
       setMessage(r.message);
     }
   };
 
+  const readPhoto = async (camera: boolean) => {
+    if (!missing || !db) return;
+    setMessage(null);
+    let uri: string | null;
+    try { uri = await takePhoto(camera); } catch (e) { setMessage((e as Error).message); return; }
+    if (!uri) return;
+    setBusy(true);
+    try {
+      const r = await readLabel(key, await photoForAi(uri, 1600), 'food');
+      if (!r.isLabel) { setMessage(r.note || 'Couldn’t find a nutrition table in that photo. Get closer so the table fills the frame, with no glare.'); return; }
+      const label = amountsFrom(r, '100g') as Record<string, number>;
+      if (label.energy == null && label.protein == null) { setMessage('Gemini couldn’t read per-100 g values from that table. Try again closer up, or search for a similar food.'); return; }
+      const name = [missing.name || r.product].filter(Boolean).join(' ') || `Product ${missing.code}`;
+      const servings = r.servingGrams && r.servingGrams > 0 ? [{ label: r.servingText || `1 serving (${r.servingGrams} ${r.liquid ? 'ml' : 'g'})`, grams: r.servingGrams }] : [];
+      const food = completeBranded({ id: `label:${missing.code}`, barcode: missing.code, name, brand: missing.brand || r.brand || undefined, label, servings, liquid: r.liquid || undefined, tags: [] }, db);
+      tap('success');
+      saveCustomFood(food); // next scan of this barcode is instant and offline
+      setMissing(null);
+      onFound(food);
+    } catch (e) {
+      setMessage(describeError(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const title = missing ? [missing.brand, missing.name].filter(Boolean).join(' ') : '';
   return (
     <View>
       <BarcodeScanner onCode={look} busy={busy || !db} />
-      {busy && <ActivityIndicator color={C.aurora} style={{ marginTop: S.md }} />}
+      {busy && <View style={{ flexDirection: 'row', alignItems: 'center', gap: S.sm, marginTop: S.md }}><ActivityIndicator color={C.aurora} /><Text style={F.small}>{missing ? 'Reading the label… (about 10–30 s)' : 'Looking it up…'}</Text></View>}
+      {missing && missing.supplement && (
+        <Glass style={{ marginTop: S.md }}>
+          <Text style={[F.body, { fontWeight: '600' }]}>{title || 'This'} is a supplement</Text>
+          <Text style={F.small}>Add it under Supplements instead. It then counts towards your targets automatically every day, without logging it each time.</Text>
+          <Button title="Add to my supplements" onPress={() => router.push(`/supplement?barcode=${missing.code}`)} style={{ marginTop: S.md }} />
+        </Glass>
+      )}
+      {missing && !missing.supplement && (
+        <Glass style={{ marginTop: S.md }}>
+          <Text style={[F.body, { fontWeight: '600' }]}>{title ? `Found “${title}”, but no nutrition info yet` : `Barcode ${missing.code} isn’t in Open Food Facts yet`}</Text>
+          <Text style={F.small}>Take a photo of the nutrition table on the packet. Gemini copies the values, and the product is saved on your phone, so the next scan is instant.</Text>
+          {key ? (
+            <>
+              <Button title="Photo of the nutrition label" onPress={() => readPhoto(true)} disabled={busy} style={{ marginTop: S.md }} icon={<Icon name="camera" size={18} color={C.skyTop} />} />
+              <Button title="Choose from photos" kind="ghost" small onPress={() => readPhoto(false)} disabled={busy} style={{ marginTop: S.sm }} />
+            </>
+          ) : (
+            <Button title="Set up Gemini to read labels" onPress={() => router.push('/gemini')} style={{ marginTop: S.md }} />
+          )}
+          <Button title="It’s a supplement" kind="ghost" small onPress={() => router.push(`/supplement?barcode=${missing.code}`)} style={{ marginTop: S.sm }} />
+        </Glass>
+      )}
       {message && <Glass style={{ marginTop: S.md }}><Text style={F.body}>{message}</Text></Glass>}
       <Text style={[F.small, { marginTop: S.lg }]}>
-        Product data comes from Open Food Facts, a free open database. Labels give the basics; vitamins, minerals and amino acids are estimated from the closest matching food and marked EST.
+        Product data comes from Open Food Facts, a free open database, or from labels you photograph. Labels give the basics; vitamins, minerals and amino acids are estimated from the closest matching food and marked EST.
       </Text>
     </View>
   );
@@ -600,13 +659,6 @@ function TypedMeal({ ownFoods, snapOf, onLog, placeholder, cta, date, initialTex
 
 // ── Photo ──────────────────────────────────────────────────────────────
 
-/** Shrink the photo before sending: faster upload, and plenty of detail for recognition. */
-async function photoForAi(uri: string): Promise<string> {
-  const img = await ImageManipulator.manipulate(uri).resize({ width: 1024 }).renderAsync();
-  const out = await img.saveAsync({ compress: 0.8, format: SaveFormat.JPEG, base64: true });
-  if (!out.base64) throw new Error('Could not read the photo');
-  return out.base64.replace(/^data:image\/\w+;base64,/, '');
-}
 
 function PhotoPanel({ ownFoods, snapOf, onLog, date }: { ownFoods: FoodRecord[]; snapOf: SnapOf; onLog: (items: Item[], photo?: string) => void; date: string }) {
   const db = useFoodDb();

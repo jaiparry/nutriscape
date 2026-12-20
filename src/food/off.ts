@@ -252,7 +252,7 @@ export async function searchProducts(query: string, signal?: AbortSignal): Promi
 
 export type LookupResult =
   | { status: 'found'; food: FoodSnapshot }
-  | { status: 'no-nutrition'; name?: string }
+  | { status: 'no-nutrition'; name?: string; brand?: string; tags: string[] }
   | { status: 'not-found' }
   | { status: 'error'; message: string };
 
@@ -271,9 +271,30 @@ export async function lookupBarcode(code: string, db: FoodDb, signal?: AbortSign
     const json = (await res.json()) as { status?: number; product?: OffProduct };
     if (json.status !== 1 || !json.product) return { status: 'not-found' };
     const food = productToFood({ ...json.product, code: json.product.code ?? clean }, db);
-    return food ? { status: 'found', food } : { status: 'no-nutrition', name: json.product.product_name };
+    return food ? { status: 'found', food } : { status: 'no-nutrition', name: json.product.product_name, brand: json.product.brands?.split(',')[0]?.trim() || undefined, tags: json.product.categories_tags ?? [] };
   } catch (e) {
     if ((e as Error).name === 'AbortError') return { status: 'error', message: 'Cancelled' };
     return { status: 'error', message: 'Couldn’t reach Open Food Facts. Check your connection.' };
   }
+}
+
+/** Just the product's name, brand and categories (for supplements, whose nutrition isn't usually on Open Food Facts). */
+export async function lookupProductInfo(code: string, signal?: AbortSignal): Promise<{ name?: string; brand?: string; tags: string[] } | null> {
+  const clean = code.replace(/\D/g, '');
+  if (clean.length < 6) return null;
+  try {
+    const res = await fetch(`https://world.openfoodfacts.org/api/v2/product/${clean}.json?fields=product_name,product_name_en,brands,categories_tags`, { signal, headers: { Accept: 'application/json' } });
+    if (!res.ok) return null;
+    const json = (await res.json()) as { status?: number; product?: OffProduct };
+    if (json.status !== 1 || !json.product) return null;
+    const p = json.product;
+    return { name: tidy(p.product_name_en || p.product_name || '') || undefined, brand: tidy(p.brands?.split(',')[0] ?? '') || undefined, tags: p.categories_tags ?? [] };
+  } catch {
+    return null;
+  }
+}
+
+/** Open Food Facts categories that mean "this is a supplement, not a food". */
+export function isSupplementProduct(tags: string[]): boolean {
+  return tags.some((t) => /dietary-supplements|food-supplements|vitamins|multivitamins|minerals-supplements|fish-oil|omega-3-supplements|protein-powders/.test(t));
 }

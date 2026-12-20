@@ -203,11 +203,16 @@ function thinkingFor(model: string, careful: boolean): Record<string, unknown> |
 
 /** Sends one request through the model plan, falling through busy models. */
 async function generate(key: string, parts: unknown[], careful: boolean, blockedMessage: string): Promise<PhotoAnalysis> {
+  return generateJson(key, parts, careful, blockedMessage, SCHEMA, parseAnalysis);
+}
+
+/** One structured-JSON request through the model plan. Exported for other readers (labels). */
+export async function generateJson<T>(key: string, parts: unknown[], careful: boolean, blockedMessage: string, schema: unknown, parse: (text: string, model: string) => T): Promise<T> {
   const plan = await availableModels(key);
   const bodyFor = (model: string, thinking: boolean) => JSON.stringify({
     contents: [{ role: 'user', parts }],
     generationConfig: {
-      temperature: 0.2, responseMimeType: 'application/json', responseSchema: SCHEMA,
+      temperature: 0.1, responseMimeType: 'application/json', responseSchema: schema,
       ...(thinking && thinkingFor(model, careful) ? { thinkingConfig: thinkingFor(model, careful) } : {}),
     },
   });
@@ -237,7 +242,7 @@ async function generate(key: string, parts: unknown[], careful: boolean, blocked
       last = new GeminiFailure({ kind: 'other', message: json?.promptFeedback?.blockReason ? blockedMessage : 'Gemini returned nothing. Try again.' });
       continue;
     }
-    return parseAnalysis(text, model);
+    return parse(text, model);
   }
   throw last ?? new GeminiFailure({ kind: 'other', message: 'No Gemini model was available.' });
 }

@@ -3,7 +3,12 @@
  * amount of each nutrient in one dose and how many doses a day.
  */
 import React, { useMemo, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+import { describeError } from '../ai/gemini.ts';
+import { amountsFrom, convertLine, readLabel } from '../ai/label.ts';
+import { lookupProductInfo } from '../food/off.ts';
+import { BarcodeScanner } from '../ui/BarcodeScanner'; // .web.tsx on web
+import { photoForAi, takePhoto } from '../ui/photo.ts';
 import { router, useLocalSearchParams } from 'expo-router';
 import { NUTRIENT_BY_ID, NUTRIENTS, NutrientAmounts } from '../nutrition/nutrients.ts';
 import { SUPPLEMENT_PRESETS } from '../nutrition/supplements.ts';
@@ -33,6 +38,19 @@ export default function SupplementEditor() {
   );
   const [adding, setAdding] = useState(false);
   const [q, setQ] = useState('');
+  const { barcode: barcodeParam } = useLocalSearchParams<{ barcode?: string }>();
+  const [barcode, setBarcode] = useState<string | undefined>(existing?.barcode ?? barcodeParam);
+  const [readNote, setReadNote] = useState<{ skipped: string[]; serving?: string } | null>(null);
+  const saveToLibrary = useApp((s) => s.saveToLibrary);
+
+  const filled = (f: Filled) => {
+    setName(f.name);
+    setDoses(String(f.dosesPerDay));
+    setAmounts(Object.fromEntries(Object.entries(f.perDose).map(([k, v]) => [k, String(v)])));
+    setBarcode(f.barcode);
+    setReadNote(f.fromLabel ? { skipped: f.skipped, serving: f.servingText } : null);
+    setPicked(true);
+  };
 
   const usePreset = (i: number) => {
     const p = SUPPLEMENT_PRESETS[i];
@@ -56,7 +74,8 @@ export default function SupplementEditor() {
   const valid = name.trim().length > 0 && Object.keys(parsed).length > 0;
 
   const save = () => {
-    upsert({ id: existing?.id ?? uid(), name: name.trim(), perDose: parsed, dosesPerDay: dosesN, active: existing?.active ?? true, ...(when === 'training' ? { when } : {}) });
+    upsert({ id: existing?.id ?? uid(), name: name.trim(), perDose: parsed, dosesPerDay: dosesN, active: existing?.active ?? true, ...(when === 'training' ? { when } : {}), ...(barcode ? { barcode } : {}) });
+    if (barcode) saveToLibrary(barcode, { name: name.trim(), perDose: parsed, dosesPerDay: dosesN });
     router.back();
   };
 
@@ -64,7 +83,9 @@ export default function SupplementEditor() {
     return (
       <Screen bottomPad={40} onClose={() => router.back()}>
         <Header title="Add a supplement" />
-        <Text style={[F.small, { marginBottom: S.lg }]}>Pick a common one to start from. You can edit every amount next.</Text>
+        <SupplementScan initialBarcode={barcodeParam} onFilled={filled} />
+        <SectionTitle>Or start from a common one</SectionTitle>
+        <Text style={[F.small, { marginBottom: S.md }]}>You can edit every amount next.</Text>
         <Glass padded={false}>
           {SUPPLEMENT_PRESETS.map((p, i) => (
             <Pressable key={p.name} onPress={() => usePreset(i)} style={({ pressed }) => [styles.row, i > 0 && styles.border, pressed && { opacity: 0.6 }]}>
@@ -84,6 +105,13 @@ export default function SupplementEditor() {
   return (
     <Screen bottomPad={40} onClose={() => router.back()}>
       <Header title={existing ? 'Edit supplement' : 'Your supplement'} />
+      {readNote && (
+        <Glass style={{ marginBottom: S.md, borderColor: 'rgba(92,255,176,0.4)' }}>
+          <Text style={[F.body, { fontWeight: '600' }]}>Read from the label</Text>
+          <Text style={F.small}>Gemini copied each amount as printed{readNote.serving ? ` for one serving (${readNote.serving})` : ''}, and the app converted the units. Check them against the packet before saving: a misread digit is possible.</Text>
+          {readNote.skipped.length > 0 && <Text style={[F.small, { marginTop: 4 }]}>Left out (not tracked by Nutriscape, or a unit that can’t be converted safely): {readNote.skipped.join(', ')}.</Text>}
+        </Glass>
+      )}
       <Field label="Name" value={name} onChangeText={setName} placeholder="e.g. Vitamin D3" />
       <Field label="Doses per day" value={doses} onChangeText={setDoses} keyboardType="number-pad" suffix={dosesN === 1 ? 'dose' : 'doses'} />
       <Text style={[F.tiny, { marginBottom: S.sm }]}>When you take it</Text>
@@ -217,3 +245,100 @@ const styles = StyleSheet.create({
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: S.sm },
   close: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(160,200,255,0.08)' },
 });
+
+
+interface Filled { name: string; perDose: NutrientAmounts; dosesPerDay: number; barcode?: string; fromLabel: boolean; skipped: string[]; servingText?: string }
+
+/** Scan a supplement's barcode: instant if scanned before, otherwise Gemini reads the label from a photo. */
+function SupplementScan({ initialBarcode, onFilled }: { initialBarcode?: string; onFilled: (f: Filled) => void }) {
+  const key = useApp((s) => s.geminiKey);
+  const library = useApp((s) => s.supplementLibrary);
+  const [stage, setStage] = useState<'idle' | 'scan' | 'photo'>(initialBarcode ? 'photo' : 'idle');
+  const [code, setCode] = useState<string | undefined>(initialBarcode);
+  const [product, setProduct] = useState<string | undefined>();
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+
+  // Arriving from a food scan with a barcode: fill instantly if saved, else fetch the name for the prompt.
+  React.useEffect(() => {
+    if (!initialBarcode) return;
+    if (library[initialBarcode]) { onFilled({ ...library[initialBarcode], barcode: initialBarcode, fromLabel: false, skipped: [] }); return; }
+    lookupProductInfo(initialBarcode).then((info) => {
+      if (info?.name) setProduct([info.brand, info.name].filter(Boolean).join(' '));
+    });
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const onCode = async (c: string) => {
+    setMessage(null);
+    const saved = library[c];
+    if (saved) { onFilled({ ...saved, barcode: c, fromLabel: false, skipped: [] }); return; }
+    setBusy(true);
+    const info = await lookupProductInfo(c);
+    setBusy(false);
+    setCode(c);
+    setProduct(info?.name ? [info.brand, info.name].filter(Boolean).join(' ') : undefined);
+    setStage('photo');
+  };
+
+  const readPhoto = async (camera: boolean) => {
+    setMessage(null);
+    let uri: string | null;
+    try { uri = await takePhoto(camera); } catch (e) { setMessage((e as Error).message); return; }
+    if (!uri) return;
+    setBusy(true);
+    try {
+      const r = await readLabel(key, await photoForAi(uri, 1600), 'supplement');
+      if (!r.isLabel) { setMessage(r.note || 'Couldn’t find a supplement facts panel in that photo. Get closer, so the table fills the frame, with no glare.'); return; }
+      const perDose = amountsFrom(r, 'serving');
+      if (!Object.keys(perDose).length) { setMessage('Gemini read the label but found nothing Nutriscape tracks. Add the amounts by hand instead.'); return; }
+      const skipped = r.lines.filter((l) => !convertLine(l).length).map((l) => l.name).filter(Boolean);
+      const name = product || [r.brand, r.product].filter(Boolean).join(' ') || 'Supplement';
+      onFilled({ name, perDose, dosesPerDay: r.dosesPerDay ?? 1, barcode: code, fromLabel: true, skipped, servingText: r.servingText });
+    } catch (e) {
+      setMessage(describeError(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Glass style={{ marginBottom: S.md }}>
+      <Text style={[F.body, { fontWeight: '600' }]}>Scan it</Text>
+      {stage === 'idle' && (
+        <>
+          <Text style={F.small}>Scan the barcode. The first time, take a photo of the label and Gemini reads every amount. After that, the same barcode fills in instantly.</Text>
+          <Button title="Scan barcode" onPress={() => setStage('scan')} style={{ marginTop: S.md }} icon={<Icon name="barcode" size={18} color={C.skyTop} />} />
+          <Button title="No barcode? Photo of the label" kind="ghost" small onPress={() => setStage('photo')} style={{ marginTop: S.sm }} />
+        </>
+      )}
+      {stage === 'scan' && (
+        <View style={{ marginTop: S.sm }}>
+          <BarcodeScanner onCode={onCode} busy={busy} />
+          <Button title="Cancel" kind="ghost" small onPress={() => setStage('idle')} style={{ marginTop: S.sm }} />
+        </View>
+      )}
+      {stage === 'photo' && (
+        <>
+          <Text style={F.small}>
+            {code ? `${product ? `“${product}”` : `Barcode ${code}`} isn’t saved yet. ` : ''}
+            Take a close, sharp photo of the Supplement facts / Nutrition information table, filling the frame, without glare.
+          </Text>
+          {key ? (
+            <>
+              <Button title="Take photo of the label" onPress={() => readPhoto(true)} disabled={busy} style={{ marginTop: S.md }} icon={<Icon name="camera" size={18} color={C.skyTop} />} />
+              <Button title="Choose from photos" kind="ghost" small onPress={() => readPhoto(false)} disabled={busy} style={{ marginTop: S.sm }} />
+            </>
+          ) : (
+            <>
+              <Text style={[F.small, { marginTop: S.sm }]}>Reading labels uses your free Gemini key, which isn’t set up yet.</Text>
+              <Button title="Set up Gemini" onPress={() => router.push('/gemini')} style={{ marginTop: S.sm }} />
+            </>
+          )}
+          <Button title="Back" kind="ghost" small onPress={() => { setStage('idle'); setCode(undefined); setProduct(undefined); }} style={{ marginTop: S.sm }} />
+        </>
+      )}
+      {busy && <View style={{ flexDirection: 'row', alignItems: 'center', gap: S.sm, marginTop: S.md }}><ActivityIndicator color={C.aurora} /><Text style={F.small}>{stage === 'photo' ? 'Reading the label… (about 10–30 s)' : 'Looking it up…'}</Text></View>}
+      {message && <Text style={[F.small, { marginTop: S.md, color: C.below }]}>{message}</Text>}
+    </Glass>
+  );
+}

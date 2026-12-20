@@ -8,6 +8,7 @@ import { createJSONStorage, persist } from 'zustand/middleware';
 import type { Profile } from '../nutrition/targets.ts';
 import { type DayActivity, normaliseSession, normaliseWeek, type TrainingWeek } from '../nutrition/activity.ts';
 import type { FoodSnapshot, LogEntry, Meal, Supplement } from '../nutrition/totals.ts';
+import type { NutrientAmounts } from '../nutrition/nutrients.ts';
 import { kv } from './storage';
 import { compact, expand } from './compact.ts';
 import type { Compact } from './compact.ts';
@@ -31,6 +32,8 @@ export interface AppState {
   weekPromptHidden: boolean;
   /** date → body weight in kg. */
   weights: Record<string, number>;
+  /** barcode → supplement as read from its label, so a second scan fills it instantly. */
+  supplementLibrary: Record<string, LibrarySupplement>;
 
   setProfile: (p: Profile) => void;
   addEntry: (e: Omit<LogEntry, 'id' | 'createdAt'>) => LogEntry;
@@ -51,13 +54,16 @@ export interface AppState {
   setDayActivity: (date: string, patch: DayActivity | null) => void;
   hideWeekPrompt: () => void;
   setWeight: (date: string, kg: number | null) => void;
+  saveToLibrary: (barcode: string, s: LibrarySupplement) => void;
 }
+
+export interface LibrarySupplement { name: string; perDose: NutrientAmounts; dosesPerDay: number; servingText?: string }
 
 export interface BackupFile {
   app: 'nutriscape';
   version: 1;
   exportedAt: string;
-  data: Pick<AppState, 'profile' | 'entries' | 'supplements' | 'skipped' | 'favourites' | 'recents' | 'customFoods'> & Partial<Pick<AppState, 'week' | 'dayActivity' | 'weekPromptHidden' | 'weights'>>;
+  data: Pick<AppState, 'profile' | 'entries' | 'supplements' | 'skipped' | 'favourites' | 'recents' | 'customFoods'> & Partial<Pick<AppState, 'week' | 'dayActivity' | 'weekPromptHidden' | 'weights' | 'supplementLibrary'>>;
 }
 
 export const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
@@ -75,6 +81,7 @@ const initial = {
   dayActivity: {} as Record<string, DayActivity>,
   weekPromptHidden: false,
   weights: {} as Record<string, number>,
+  supplementLibrary: {} as Record<string, LibrarySupplement>,
 };
 
 /** Saved weeks from before activities were Compendium entries ({kind, intensity}, dailyLife) are converted on load. */
@@ -143,6 +150,7 @@ export const useApp = create<AppState>()(
         if (kg === null) delete all[date]; else all[date] = Math.round(kg * 10) / 10;
         set({ weights: all });
       },
+      saveToLibrary: (barcode, s) => set({ supplementLibrary: { ...get().supplementLibrary, [barcode]: s } }),
     }),
     {
       name: 'nutriscape-v1',
@@ -180,6 +188,7 @@ export function makeBackup(): BackupFile {
       week: s.week,
       dayActivity: s.dayActivity,
       weights: s.weights,
+      supplementLibrary: s.supplementLibrary,
       weekPromptHidden: s.weekPromptHidden,
     },
   };
