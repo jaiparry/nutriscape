@@ -41,7 +41,7 @@ export interface AdviceInput {
 }
 
 /** Nutrients only counted from supplements, never from food. */
-const SUPPLEMENT_ONLY = new Set(['creatine']);
+const SUPPLEMENT_ONLY = new Set(['creatine', 'betaCarotene', 'carnitine', 'coq10', 'silicon', 'eleuthero', 'bioflavonoids']);
 
 const pct = (a: number, b: number) => `${Math.round((a / b) * 100)}%`;
 
@@ -80,7 +80,10 @@ export function adviseSupplement(input: AdviceInput): NutrientAdvice[] {
       continue;
     }
     if (t.kind === 'info' || t.target === undefined) {
-      out.push({ ...base, verdict: 'tracking', message: `${f(daily)} a day. There’s no set target for this.` });
+      const parts = [`${f(daily)} a day. There’s no set target for this.`];
+      if (id === 'betaCarotene') parts.push(`It also counts as about ${formatAmount(daily / 6, 'µg')} of vitamin A (6:1, the UK conversion).`);
+      if (t.supplementMax !== undefined) parts.push(`Within the ${f(t.supplementMax)} a day advised for supplements.`);
+      out.push({ ...base, verdict: 'tracking', message: parts.join(' ') });
       continue;
     }
     // Things food databases don't record (creatine): judge the dose itself.

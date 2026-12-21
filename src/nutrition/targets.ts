@@ -515,6 +515,16 @@ export function computeTargets(p0: Profile, extras: TargetExtras = {}): Record<s
   } else {
     t.creatine = { kind: 'info', source: 'Not essential: your body makes about 1 g a day' };
   }
+  const noRef = 'No UK reference value: counted from supplements only';
+  t.betaCarotene = {
+    kind: 'info', supplementMax: 7000, source: 'UK EVM 2003: safe level 7 mg a day from supplements (not for smokers)',
+    why: p.smoker ? ['You smoke: high-dose beta-carotene supplements raised lung cancer risk in smokers in trials, and the UK safe level doesn’t apply to smokers. Get vitamin A from food or a supplement without beta-carotene.'] : undefined,
+  };
+  t.carnitine = { kind: 'info', source: noRef };
+  t.coq10 = { kind: 'info', source: noRef };
+  t.silicon = { kind: 'info', supplementMax: 700, source: 'UK EVM 2003: safe upper level 700 mg a day from supplements' };
+  t.eleuthero = { kind: 'info', source: 'EMA monograph: 0.5–4 g dried root a day, up to 2 months, over-12s only' };
+  t.bioflavonoids = { kind: 'info', source: noRef };
   // EFSA: about 5.7 mg/kg a day for adults (400 mg for a 70 kg adult), 3 mg/kg for under-18s.
   const caffeineMax = pregnant || feeding ? 200 : p.age < 18 ? Math.round(3 * p.weightKg) : Math.min(400, Math.round((5.7 * p.weightKg) / 10) * 10);
   const caffeineWhy = pregnant || feeding ? undefined : [

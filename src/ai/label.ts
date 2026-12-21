@@ -36,7 +36,7 @@ const IDS = NUTRIENTS.map((n) => `${n.id} (${n.name}, ${n.unit})`).join('; ');
 function prompt(kind: LabelKind): string {
   return `You are reading a ${kind === 'supplement' ? 'food supplement facts / nutrition information panel' : 'food nutrition information panel'} from a photo of a UK product.
 Transcribe it exactly. Do NOT convert units and do NOT calculate anything.
-For every nutrient row, give: "name" as printed, "id" from this list (or "salt" for salt, or "other" if none fits): ${IDS}.
+For every nutrient row, give: "name" as printed (use "betaCarotene" only for a row that is beta-carotene itself, and "vitA" for "vitamin A (as beta-carotene)"), "id" from this list (or "salt" for salt, or "other" if none fits): ${IDS}.
 "amount" is the number printed, "unit" the unit printed (g, mg, µg, mcg, IU, kcal, kJ, ml), "form" the chemical form if printed (e.g. "as cholecalciferol", "d-alpha tocopherol", "as retinyl palmitate", "beta-carotene").
 "basis" is "serving" if the column is per serving / per tablet / per daily dose, or "100g" if per 100 g or 100 ml.
 ${kind === 'food' ? 'If both columns are printed, give only the per 100 g / 100 ml column. ' : 'Give the amounts for ONE serving (the dose described on the label, e.g. "2 gummies"). Set dosesPerDay to how many of those servings a day the label recommends (usually 1). '}

@@ -5,6 +5,7 @@
 import React, { useMemo, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import { describeError } from '../ai/gemini.ts';
+import { toNutrientUnit, unitOptions, type InputUnit } from '../nutrition/units.ts';
 import { amountsFrom, convertLine, readLabel } from '../ai/label.ts';
 import { lookupProductInfo } from '../food/off.ts';
 import { BarcodeScanner } from '../ui/BarcodeScanner'; // .web.tsx on web
@@ -18,9 +19,9 @@ import { dateKey } from '../nutrition/totals.ts';
 import type { NutrientAmounts as Amounts } from '../nutrition/nutrients.ts';
 import { useRange, useTargets } from '../state/useDay.ts';
 import { uid, useApp } from '../state/store.ts';
-import { C, F, S } from '../theme/theme.ts';
+import { C, F, R, S } from '../theme/theme.ts';
 import { Icon } from '../ui/icons.tsx';
-import { Button, Chip, CLOSE_SPACE, Field, Glass, Screen, SectionTitle, Segmented } from '../ui/kit.tsx';
+import { Button, Chip, CLOSE_SPACE, Field, Glass, Screen, SectionTitle, Segmented, tap } from '../ui/kit.tsx';
 
 export default function SupplementEditor() {
   const { id } = useLocalSearchParams<{ id?: string }>();
@@ -38,6 +39,15 @@ export default function SupplementEditor() {
   );
   const [adding, setAdding] = useState(false);
   const [q, setQ] = useState('');
+  /** The unit each amount is typed in (defaults to the nutrient's own unit). */
+  const [units, setUnits] = useState<Record<string, InputUnit>>({});
+  const unitOf = (k: string): InputUnit => units[k] ?? (NUTRIENT_BY_ID[k]?.unit as InputUnit);
+  const nextUnit = (k: string) => {
+    const opts = unitOptions(k);
+    if (opts.length < 2) return;
+    tap('select');
+    setUnits((u) => ({ ...u, [k]: opts[(opts.indexOf(unitOf(k)) + 1) % opts.length] }));
+  };
   const { barcode: barcodeParam } = useLocalSearchParams<{ barcode?: string }>();
   const [barcode, setBarcode] = useState<string | undefined>(existing?.barcode ?? barcodeParam);
   const [readNote, setReadNote] = useState<{ skipped: string[]; serving?: string } | null>(null);
@@ -47,6 +57,7 @@ export default function SupplementEditor() {
     setName(f.name);
     setDoses(String(f.dosesPerDay));
     setAmounts(Object.fromEntries(Object.entries(f.perDose).map(([k, v]) => [k, String(v)])));
+    setUnits({});
     setBarcode(f.barcode);
     setReadNote(f.fromLabel ? { skipped: f.skipped, serving: f.servingText } : null);
     setPicked(true);
@@ -67,8 +78,8 @@ export default function SupplementEditor() {
 
   const parsed: NutrientAmounts = {};
   for (const [k, v] of Object.entries(amounts)) {
-    const n = parseFloat(v.replace(',', '.'));
-    if (Number.isFinite(n) && n > 0) parsed[k] = n;
+    const n = toNutrientUnit(k, parseFloat(v.replace(',', '.')), unitOf(k));
+    if (n !== undefined && Number.isFinite(n) && n > 0) parsed[k] = Math.round(n * 1e4) / 1e4;
   }
   const dosesN = Math.max(1, Math.round(parseFloat(doses) || 1));
   const valid = name.trim().length > 0 && Object.keys(parsed).length > 0;
@@ -130,15 +141,21 @@ export default function SupplementEditor() {
       <SectionTitle>Per dose</SectionTitle>
       <Glass>
         {Object.keys(amounts).length === 0 && <Text style={F.small}>Add the nutrients listed on the label.</Text>}
+        {Object.keys(amounts).length > 0 && <Text style={[F.small, { marginBottom: S.sm }]}>Type the amount as printed, then tap the unit to match the label (g, mg, µg or IU). It’s converted for you.</Text>}
         {Object.keys(amounts).map((k) => {
           const def = NUTRIENT_BY_ID[k];
           if (!def) return null;
           return (
             <View key={k} style={styles.amountRow}>
               <Text style={[F.body, { flex: 1 }]} numberOfLines={1}>{def.name}</Text>
-              <View style={{ width: 130 }}>
-                <Field value={amounts[k]} onChangeText={(v) => setAmounts((a) => ({ ...a, [k]: v }))} keyboardType="decimal-pad" suffix={def.unit} style={{ paddingVertical: 8, fontSize: 15 }} />
+              <View style={{ width: 92 }}>
+                <Field value={amounts[k]} onChangeText={(v) => setAmounts((a) => ({ ...a, [k]: v }))} keyboardType="decimal-pad" style={{ paddingVertical: 8, fontSize: 15 }} accessibilityLabel={`${def.name} amount`} />
               </View>
+              <Pressable onPress={() => nextUnit(k)} disabled={unitOptions(k).length < 2} accessibilityRole="button" accessibilityLabel={`Unit: ${unitOf(k)}. Tap to change`}
+                style={[styles.unitPill, unitOptions(k).length < 2 && { opacity: 0.5 }]}>
+                <Text style={styles.unitText} numberOfLines={1}>{unitOf(k)}</Text>
+                {unitOptions(k).length > 1 && <Text style={[styles.unitText, { color: C.textFaint }]}> ⇅</Text>}
+              </Pressable>
               <Pressable hitSlop={8} onPress={() => setAmounts(({ [k]: _, ...rest }) => rest)} style={{ marginLeft: S.sm, marginBottom: S.md }}>
                 <Icon name="close" size={18} color={C.textFaint} />
               </Pressable>
@@ -242,6 +259,8 @@ const styles = StyleSheet.create({
   border: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: C.hairline },
   name: { color: C.text, fontSize: 16, fontWeight: '600', marginBottom: 2 },
   amountRow: { flexDirection: 'row', alignItems: 'center' },
+  unitPill: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', minWidth: 74, height: 40, marginLeft: S.sm, marginBottom: S.md, paddingHorizontal: S.sm, borderRadius: R.md, borderWidth: 1, borderColor: 'rgba(92,255,176,0.35)', backgroundColor: 'rgba(92,255,176,0.08)' },
+  unitText: { color: C.text, fontSize: 14, fontWeight: '600' },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: S.sm },
   close: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(160,200,255,0.08)' },
 });

@@ -60,3 +60,9 @@ test('averages ignore unlogged days', () => {
   assert.equal(loggedDays, 1);
   assert.equal(avg.energy, day.total.energy);
 });
+
+test('supplement beta-carotene also counts as vitamin A at 6:1 (UK)', () => {
+  const t = computeDayTotals([], [{ id: 'm', name: 'Multi', perDose: { betaCarotene: 2000, vitA: 400 }, dosesPerDay: 1, active: true }]);
+  assert.equal(t.total.betaCarotene, 2000);
+  assert.ok(Math.abs(t.total.vitA - (400 + 2000 / 6)) < 1e-9);
+});
