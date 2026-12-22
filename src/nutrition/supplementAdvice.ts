@@ -44,6 +44,9 @@ export interface AdviceInput {
 const SUPPLEMENT_ONLY = new Set(['creatine', 'betaCarotene', 'carnitine', 'coq10', 'silicon', 'eleuthero', 'bioflavonoids']);
 
 const pct = (a: number, b: number) => `${Math.round((a / b) * 100)}%`;
+/** What your logged food adds, said plainly (0 is common for things like fish oils). */
+const foodLine = (food: number, f: (v: number) => string) =>
+  food > 0.005 ? `Your logged food adds about ${f(food)} on average.` : 'Your logged food adds almost none.';
 
 export function adviseSupplement(input: AdviceInput): NutrientAdvice[] {
   const { perDose, dosesPerDay, targets, foodAverage, daysLogged, otherSupplements, foodUnknown, trainingOnly } = input;
@@ -105,9 +108,9 @@ export function adviseSupplement(input: AdviceInput): NutrientAdvice[] {
     if (gap <= 0) {
       out.push({ ...base, verdict: 'not-needed', message: `Your food${others ? ' and other supplements already give' : ' already gives'} about ${f(food + others)} of your ${f(t.target)} target, so this may not be needed.` });
     } else if (daily >= gap) {
-      out.push({ ...base, verdict: nearMax ? 'near-limit' : 'fills-gap', message: `Your food gives about ${f(food)} of your ${f(t.target)} target; this covers the ${f(gap)} gap${daily > gap * 3 ? ', with plenty to spare' : ''}.${limitNote}` });
+      out.push({ ...base, verdict: nearMax ? 'near-limit' : 'fills-gap', message: `This gives ${f(daily)} a day, ${pct(daily, t.target)} of your ${f(t.target)} target, so you’re covered${daily > gap * 3 ? ' with plenty to spare' : ''}. ${foodLine(food, f)}${limitNote}` });
     } else {
-      out.push({ ...base, verdict: 'partial', message: `Your food gives about ${f(food)} of your ${f(t.target)} target; this covers ${f(daily)} of the ${f(gap)} gap.` });
+      out.push({ ...base, verdict: 'partial', message: `This gives ${f(daily)} a day, ${pct(daily, t.target)} of your ${f(t.target)} target. ${foodLine(food, f)} Together that’s about ${f(food + others + daily)}, still ${f(gap - daily)} short.` });
     }
   }
   // Sodium in electrolyte products is meant to replace sweat losses.

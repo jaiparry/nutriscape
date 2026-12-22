@@ -57,7 +57,7 @@ export interface AppState {
   saveToLibrary: (barcode: string, s: LibrarySupplement) => void;
 }
 
-export interface LibrarySupplement { name: string; perDose: NutrientAmounts; dosesPerDay: number; servingText?: string }
+export interface LibrarySupplement { name: string; perDose: NutrientAmounts; dosesPerDay: number; servingText?: string; units?: Record<string, string> }
 
 export interface BackupFile {
   app: 'nutriscape';

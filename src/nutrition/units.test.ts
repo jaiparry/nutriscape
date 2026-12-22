@@ -18,3 +18,10 @@ test('conversions to the nutrient unit', () => {
   assert.equal(toNutrientUnit('zinc', 15000, 'µg'), 15);
   assert.equal(toNutrientUnit('zinc', 10, 'IU'), undefined);
 });
+
+test('amounts round-trip back into the unit they were typed in', async () => {
+  const { fromNutrientUnit } = await import('./units.ts');
+  assert.equal(fromNutrientUnit('omega3EPADHA', 1.583, 'mg'), 1583);
+  assert.equal(fromNutrientUnit('vitD', 25, 'IU'), 1000);
+  assert.equal(fromNutrientUnit('zinc', 10, 'IU'), undefined);
+});

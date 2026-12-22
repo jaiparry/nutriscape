@@ -5,7 +5,7 @@
 import React, { useMemo, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import { describeError } from '../ai/gemini.ts';
-import { toNutrientUnit, unitOptions, type InputUnit } from '../nutrition/units.ts';
+import { fromNutrientUnit, toNutrientUnit, unitOptions, type InputUnit } from '../nutrition/units.ts';
 import { amountsFrom, convertLine, readLabel } from '../ai/label.ts';
 import { lookupProductInfo } from '../food/off.ts';
 import { BarcodeScanner } from '../ui/BarcodeScanner'; // .web.tsx on web
@@ -34,13 +34,11 @@ export default function SupplementEditor() {
   const [doses, setDoses] = useState(String(existing?.dosesPerDay ?? 1));
   const [when, setWhen] = useState<'daily' | 'training'>(existing?.when ?? 'daily');
   const hasWeek = useApp((s) => !!s.week);
-  const [amounts, setAmounts] = useState<Record<string, string>>(
-    () => Object.fromEntries(Object.entries(existing?.perDose ?? {}).map(([k, v]) => [k, String(v)])),
-  );
+  const [amounts, setAmounts] = useState<Record<string, string>>(() => shown(existing?.perDose ?? {}, existing?.units));
   const [adding, setAdding] = useState(false);
   const [q, setQ] = useState('');
   /** The unit each amount is typed in (defaults to the nutrient's own unit). */
-  const [units, setUnits] = useState<Record<string, InputUnit>>({});
+  const [units, setUnits] = useState<Record<string, InputUnit>>(() => (existing?.units ?? {}) as Record<string, InputUnit>);
   const unitOf = (k: string): InputUnit => units[k] ?? (NUTRIENT_BY_ID[k]?.unit as InputUnit);
   const nextUnit = (k: string) => {
     const opts = unitOptions(k);
@@ -56,8 +54,8 @@ export default function SupplementEditor() {
   const filled = (f: Filled) => {
     setName(f.name);
     setDoses(String(f.dosesPerDay));
-    setAmounts(Object.fromEntries(Object.entries(f.perDose).map(([k, v]) => [k, String(v)])));
-    setUnits({});
+    setAmounts(shown(f.perDose, f.units));
+    setUnits((f.units ?? {}) as Record<string, InputUnit>);
     setBarcode(f.barcode);
     setReadNote(f.fromLabel ? { skipped: f.skipped, serving: f.servingText } : null);
     setPicked(true);
@@ -85,8 +83,11 @@ export default function SupplementEditor() {
   const valid = name.trim().length > 0 && Object.keys(parsed).length > 0;
 
   const save = () => {
-    upsert({ id: existing?.id ?? uid(), name: name.trim(), perDose: parsed, dosesPerDay: dosesN, active: existing?.active ?? true, ...(when === 'training' ? { when } : {}), ...(barcode ? { barcode } : {}) });
-    if (barcode) saveToLibrary(barcode, { name: name.trim(), perDose: parsed, dosesPerDay: dosesN });
+    // Remember the unit you typed each amount in, so it opens the same way next time.
+    const kept = Object.fromEntries(Object.keys(parsed).filter((k) => units[k] && units[k] !== NUTRIENT_BY_ID[k]?.unit).map((k) => [k, units[k]]));
+    const unitsSaved = Object.keys(kept).length ? { units: kept } : {};
+    upsert({ id: existing?.id ?? uid(), name: name.trim(), perDose: parsed, dosesPerDay: dosesN, active: existing?.active ?? true, ...(when === 'training' ? { when } : {}), ...(barcode ? { barcode } : {}), ...unitsSaved });
+    if (barcode) saveToLibrary(barcode, { name: name.trim(), perDose: parsed, dosesPerDay: dosesN, ...unitsSaved });
     router.back();
   };
 
@@ -266,7 +267,7 @@ const styles = StyleSheet.create({
 });
 
 
-interface Filled { name: string; perDose: NutrientAmounts; dosesPerDay: number; barcode?: string; fromLabel: boolean; skipped: string[]; servingText?: string }
+interface Filled { name: string; perDose: NutrientAmounts; units?: Record<string, string>; dosesPerDay: number; barcode?: string; fromLabel: boolean; skipped: string[]; servingText?: string }
 
 /** Scan a supplement's barcode: instant if scanned before, otherwise Gemini reads the label from a photo. */
 function SupplementScan({ initialBarcode, onFilled }: { initialBarcode?: string; onFilled: (f: Filled) => void }) {
@@ -360,4 +361,13 @@ function SupplementScan({ initialBarcode, onFilled }: { initialBarcode?: string;
       {message && <Text style={[F.small, { marginTop: S.md, color: C.below }]}>{message}</Text>}
     </Glass>
   );
+}
+
+/** Stored amounts (in each nutrient's unit) as text in the unit they were typed in. */
+function shown(perDose: NutrientAmounts, units?: Record<string, string>): Record<string, string> {
+  return Object.fromEntries(Object.entries(perDose).map(([k, v]) => {
+    const u = units?.[k] as InputUnit | undefined;
+    const back = u ? fromNutrientUnit(k, v!, u) : undefined;
+    return [k, String(back ?? v)];
+  }));
 }

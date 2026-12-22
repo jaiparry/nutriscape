@@ -34,3 +34,11 @@ export function toNutrientUnit(id: string, value: number, unit: InputUnit): numb
   if (MASS[unit] && MASS[def.unit]) return (value * MASS[unit]) / MASS[def.unit];
   return undefined;
 }
+
+/** The reverse: an amount in the nutrient's own unit, shown in `unit`. */
+export function fromNutrientUnit(id: string, value: number, unit: InputUnit): number | undefined {
+  const one = toNutrientUnit(id, 1, unit);
+  if (!one) return undefined;
+  const v = value / one;
+  return Math.round(v * 1e4) / 1e4;
+}

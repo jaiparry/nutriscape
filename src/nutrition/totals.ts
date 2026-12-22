@@ -61,6 +61,8 @@ export interface Supplement {
   when?: 'daily' | 'training';
   /** Barcode it was scanned from, if any. */
   barcode?: string;
+  /** Unit each amount was typed in, when not the nutrient's own (e.g. omega-3 in mg). Amounts are stored in the nutrient's unit. */
+  units?: Record<string, string>;
 }
 
 /**
