@@ -87,6 +87,8 @@ export interface DayTotals {
   /** Nutrients where at least one logged food has no value at all. */
   missing: Set<string>;
   entryCount: number;
+  /** Plain water logged with the water buttons, in ml. */
+  drinksMl: number;
 }
 
 function add(into: Record<string, number>, amounts: NutrientAmounts, factor: number) {
@@ -108,6 +110,8 @@ export function computeDayTotals(
   skippedSupplementIds: string[] = [],
   trackedIds: string[] = [],
   trainingDay = true,
+  /** Plain water drunk that day, in ml (logged with the water buttons). */
+  drinksMl = 0,
 ): DayTotals {
   const food: Record<string, number> = {};
   const supp: Record<string, number> = {};
@@ -130,8 +134,9 @@ export function computeDayTotals(
   // Supplement beta-carotene also counts towards vitamin A: 6 µg = 1 µg retinol equivalent (UK).
   // Added to the total only: the supplement vitamin A limit is for retinol, which carotene isn't.
   if (supp.betaCarotene) total.vitA = (total.vitA ?? 0) + supp.betaCarotene / 6;
+  if (drinksMl > 0) total.water = (total.water ?? 0) + drinksMl;
 
-  return { total, supplements: supp, food, estimated, missing, entryCount: entries.length };
+  return { total, supplements: supp, food, estimated, missing, entryCount: entries.length, drinksMl };
 }
 
 /** Sum of a nutrient plus any nutrients it is assessed together with. */

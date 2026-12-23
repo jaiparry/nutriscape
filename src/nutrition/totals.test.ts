@@ -67,3 +67,9 @@ test('supplement beta-carotene also counts as vitamin A at 6:1 (UK)', () => {
   assert.ok(Math.abs(t.total.vitA - (400 + 2000 / 6)) < 1e-9);
   assert.equal(t.supplements.vitA, 400); // only retinol-type vitamin A counts against the supplement limit
 });
+
+test('water drunk is added to the water total', () => {
+  const t = computeDayTotals([], [], [], [], true, 1500);
+  assert.equal(t.total.water, 1500);
+  assert.equal(t.drinksMl, 1500);
+});

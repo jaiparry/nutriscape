@@ -32,6 +32,8 @@ export interface AppState {
   weekPromptHidden: boolean;
   /** date → body weight in kg. */
   weights: Record<string, number>;
+  /** Water you drank, in ml per day (on top of water in food and drinks you log as food). */
+  drinks: Record<string, number>;
   /** barcode → supplement as read from its label, so a second scan fills it instantly. */
   supplementLibrary: Record<string, LibrarySupplement>;
 
@@ -54,6 +56,8 @@ export interface AppState {
   setDayActivity: (date: string, patch: DayActivity | null) => void;
   hideWeekPrompt: () => void;
   setWeight: (date: string, kg: number | null) => void;
+  /** Add (or with a negative number, take off) ml of water for a day. Never below 0. */
+  addWater: (date: string, ml: number) => void;
   saveToLibrary: (barcode: string, s: LibrarySupplement) => void;
 }
 
@@ -63,7 +67,7 @@ export interface BackupFile {
   app: 'nutriscape';
   version: 1;
   exportedAt: string;
-  data: Pick<AppState, 'profile' | 'entries' | 'supplements' | 'skipped' | 'favourites' | 'recents' | 'customFoods'> & Partial<Pick<AppState, 'week' | 'dayActivity' | 'weekPromptHidden' | 'weights' | 'supplementLibrary'>>;
+  data: Pick<AppState, 'profile' | 'entries' | 'supplements' | 'skipped' | 'favourites' | 'recents' | 'customFoods'> & Partial<Pick<AppState, 'week' | 'dayActivity' | 'weekPromptHidden' | 'weights' | 'supplementLibrary' | 'drinks'>>;
 }
 
 export const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
@@ -81,6 +85,7 @@ const initial = {
   dayActivity: {} as Record<string, DayActivity>,
   weekPromptHidden: false,
   weights: {} as Record<string, number>,
+  drinks: {} as Record<string, number>,
   supplementLibrary: {} as Record<string, LibrarySupplement>,
 };
 
@@ -150,6 +155,12 @@ export const useApp = create<AppState>()(
         if (kg === null) delete all[date]; else all[date] = Math.round(kg * 10) / 10;
         set({ weights: all });
       },
+      addWater: (date, ml) => {
+        const all = { ...get().drinks };
+        const v = Math.min(20000, Math.max(0, Math.round((all[date] ?? 0) + ml)));
+        if (v === 0) delete all[date]; else all[date] = v;
+        set({ drinks: all });
+      },
       saveToLibrary: (barcode, s) => set({ supplementLibrary: { ...get().supplementLibrary, [barcode]: s } }),
     }),
     {
@@ -188,6 +199,7 @@ export function makeBackup(): BackupFile {
       week: s.week,
       dayActivity: s.dayActivity,
       weights: s.weights,
+      drinks: s.drinks,
       supplementLibrary: s.supplementLibrary,
       weekPromptHidden: s.weekPromptHidden,
     },

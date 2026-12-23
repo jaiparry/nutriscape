@@ -51,10 +51,11 @@ export function useDay(date: string): { entries: LogEntry[]; totals: DayTotals; 
   const all = useApp((s) => s.entries);
   const supplements = useApp((s) => s.supplements);
   const skipped = useApp((s) => s.skipped[date]);
+  const drinks = useApp((s) => s.drinks?.[date] ?? 0);
   const targets = useTargets(date);
   const plan = useDayPlan(date);
   const entries = useMemo(() => all.filter((e) => e.date === date).sort((a, b) => a.createdAt - b.createdAt), [all, date]);
-  const totals = useMemo(() => computeDayTotals(entries, supplements, skipped ?? [], TRACKED, plan.trainingDay), [entries, supplements, skipped, plan.trainingDay]);
+  const totals = useMemo(() => computeDayTotals(entries, supplements, skipped ?? [], TRACKED, plan.trainingDay, drinks), [entries, supplements, skipped, plan.trainingDay, drinks]);
   return { entries, totals, targets, plan };
 }
 
@@ -65,6 +66,7 @@ export function useRange(dates: string[]): DayTotals[] {
   const skipped = useApp((s) => s.skipped);
   const week = useApp((s) => s.week);
   const dayActivity = useApp((s) => s.dayActivity);
+  const drinks = useApp((s) => s.drinks);
   return useMemo(() => {
     const byDate = new Map<string, LogEntry[]>();
     for (const e of all) {
@@ -73,7 +75,7 @@ export function useRange(dates: string[]): DayTotals[] {
     }
     return dates.map((d) => {
       const trainingDay = week ? isTrainingDay(sessionsFor(d, week, dayActivity[d])) : true;
-      return computeDayTotals(byDate.get(d) ?? [], supplements, skipped[d] ?? [], TRACKED, trainingDay);
+      return computeDayTotals(byDate.get(d) ?? [], supplements, skipped[d] ?? [], TRACKED, trainingDay, drinks?.[d] ?? 0);
     });
-  }, [all, supplements, skipped, dates, week, dayActivity]);
+  }, [all, supplements, skipped, dates, week, dayActivity, drinks]);
 }

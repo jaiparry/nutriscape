@@ -32,6 +32,7 @@ export function compact(s: Data): Compact {
     dayActivity: s.dayActivity ?? {},
     weekPromptHidden: s.weekPromptHidden ?? false,
     weights: s.weights ?? {},
+    drinks: s.drinks ?? {},
     supplementLibrary: s.supplementLibrary ?? {},
     entries: s.entries.map(({ food, ...e }) => ({ ...e, foodId: ref(food) })),
     recents: s.recents.map(({ food, ...r }) => ({ ...r, foodId: ref(food) })),

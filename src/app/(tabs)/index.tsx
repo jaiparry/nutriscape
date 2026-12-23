@@ -14,6 +14,7 @@ import { EnergyRing } from '../../ui/EnergyRing.tsx';
 import { Icon } from '../../ui/icons.tsx';
 import { Glass, Pill, Screen, SectionTitle, tap } from '../../ui/kit.tsx';
 import { barStatus, NutrientBar } from '../../ui/NutrientBar.tsx';
+import { WaterCard } from '../../ui/WaterCard.tsx';
 
 function dayLabel(key: string) {
   const today = dateKey();
@@ -194,6 +195,10 @@ export default function Today() {
           );
         })}
       </Glass>
+
+      {/* Water */}
+      <View style={{ height: S.lg }} />
+      <WaterCard date={date} total={amount('water')} drinks={totals.drinksMl} target={targets.water?.target} />
 
       {/* Supplements */}
       {supplements.some((s) => s.active) && (
