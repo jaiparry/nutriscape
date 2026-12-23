@@ -125,10 +125,11 @@ export function computeDayTotals(
     if (!supplementTaken(s, skippedSupplementIds, trainingDay)) continue;
     add(supp, s.perDose, s.dosesPerDay);
   }
-  // Supplement beta-carotene also counts as vitamin A: 6 µg = 1 µg retinol equivalent (UK).
-  if (supp.betaCarotene) supp.vitA = (supp.vitA ?? 0) + supp.betaCarotene / 6;
   const total: Record<string, number> = { ...food };
   for (const [id, v] of Object.entries(supp)) total[id] = (total[id] ?? 0) + v;
+  // Supplement beta-carotene also counts towards vitamin A: 6 µg = 1 µg retinol equivalent (UK).
+  // Added to the total only: the supplement vitamin A limit is for retinol, which carotene isn't.
+  if (supp.betaCarotene) total.vitA = (total.vitA ?? 0) + supp.betaCarotene / 6;
 
   return { total, supplements: supp, food, estimated, missing, entryCount: entries.length };
 }

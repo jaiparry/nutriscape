@@ -43,6 +43,8 @@ function MealPhoto({ refId, onPress }: { refId: string; onPress: () => void }) {
 const TODAY_ORDER: NutrientGroup[] = ['vitamins', 'minerals', 'fats', 'amino', 'other', 'trace'];
 const DEFAULT_OPEN: Record<string, boolean> = { vitamins: true, minerals: true, fats: false, amino: false, other: false, trace: false };
 
+type Near = { id: string; share: number; supp: boolean };
+
 export default function Today() {
   const [date, setDate] = useState(dateKey());
   const profile = useApp((s) => s.profile);
@@ -58,18 +60,30 @@ export default function Today() {
   const amount = (id: string) => combinedAmount(totals.total, id, targets?.[id]?.combinedWith);
 
   const attention = useMemo(() => {
-    if (!targets || totals.entryCount === 0) return { low: [], over: [] };
+    const none = { low: [] as string[], over: [] as Near[], near: [] as Near[] };
+    if (!targets || (totals.entryCount === 0 && !Object.keys(totals.supplements).length)) return none;
     const low: string[] = [];
-    const over: string[] = [];
+    const over: Near[] = [];
+    const near: Near[] = [];
     for (const n of NUTRIENTS) {
-      if (n.hidden || n.sparseData || n.group === 'energy') continue;
+      if (n.group === 'energy') continue;
       const t = targets[n.id];
-      const st = barStatus(amount(n.id), t, totals.supplements[n.id]);
-      if (st === 'over') over.push(n.id);
-      else if (st === 'low' && t?.kind === 'reach' && n.group !== 'amino') low.push(n.id);
+      if (!t) continue;
+      if (n.hidden && !t.max) continue; // hidden parts still show if they carry a limit (retinol)
+      // How close you are to an upper limit: the whole day against the daily maximum,
+      // or supplements alone against the supplement limit, whichever is closer.
+      const supp = totals.supplements[n.id] ?? 0;
+      const fromAll = t.max ? amount(n.id) / t.max : 0;
+      const fromSupp = t.supplementMax ? supp / t.supplementMax : 0;
+      const share = Math.max(n.sparseData ? 0 : fromAll, fromSupp);
+      if (share > 1) over.push({ id: n.id, share, supp: fromSupp >= fromAll && fromSupp > 0 });
+      else if (share >= 0.5) near.push({ id: n.id, share, supp: fromSupp >= fromAll && fromSupp > 0 });
+      if (totals.entryCount > 0 && !n.hidden && !n.sparseData && barStatus(amount(n.id), t, supp) === 'low' && t.kind === 'reach' && n.group !== 'amino') low.push(n.id);
     }
     low.sort((a, b) => fillFraction(amount(a), targets[a]) - fillFraction(amount(b), targets[b]));
-    return { low: low.slice(0, 6), over };
+    over.sort((a, b) => b.share - a.share);
+    near.sort((a, b) => b.share - a.share);
+    return { low: low.slice(0, 6), over, near: near.slice(0, 6) };
   }, [totals, targets]);
 
   if (!targets || !profile) return null;
@@ -202,21 +216,38 @@ export default function Today() {
       )}
 
       {/* What needs attention */}
-      {(attention.low.length > 0 || attention.over.length > 0) && (
+      {(attention.low.length > 0 || attention.over.length > 0 || attention.near.length > 0) && (
         <>
           <SectionTitle>Worth a look</SectionTitle>
           <Glass>
             {attention.over.length > 0 && (
-              <View style={{ marginBottom: attention.low.length ? S.md : 0 }}>
+              <View style={{ marginBottom: attention.near.length || attention.low.length ? S.md : 0 }}>
                 <Text style={[F.tiny, { color: C.over, marginBottom: S.sm }]}>Over a limit</Text>
                 <View style={styles.tags}>
-                  {attention.over.map((id) => (
-                    <Pressable key={id} onPress={() => router.push(`/nutrient/${id}?date=${date}`)} style={[styles.tag, { borderColor: 'rgba(255,84,112,0.5)' }]}>
-                      <Text style={{ color: C.over, fontWeight: '600' }}>{NUTRIENT_BY_ID[id].name}</Text>
+                  {attention.over.map((x) => (
+                    <Pressable key={x.id} onPress={() => router.push(`/nutrient/${x.id}?date=${date}`)} style={[styles.tag, { borderColor: 'rgba(255,84,112,0.5)' }]}>
+                      <Text style={{ color: C.over, fontWeight: '600' }}>{NUTRIENT_BY_ID[x.id].name}</Text>
+                      <Text style={[F.small, { fontSize: 12, color: C.over }]}> {Math.round(x.share * 100)}%{x.supp ? ' · supplements' : ''}</Text>
                     </Pressable>
                   ))}
                 </View>
               </View>
+            )}
+            {attention.near.length > 0 && (
+              <View style={{ marginBottom: attention.low.length ? S.md : 0 }}>
+                <Text style={[F.tiny, { color: C.high, marginBottom: S.sm }]}>{isToday ? 'Closest to a limit so far today' : 'Closest to a limit'}</Text>
+                <View style={styles.tags}>
+                  {attention.near.map((x) => (
+                    <Pressable key={x.id} onPress={() => router.push(`/nutrient/${x.id}?date=${date}`)} style={[styles.tag, x.share >= 0.9 && { borderColor: 'rgba(255,180,94,0.5)' }]}>
+                      <Text style={{ color: C.text, fontWeight: '600' }}>{NUTRIENT_BY_ID[x.id].name}</Text>
+                      <Text style={[F.small, { fontSize: 12 }]}> {Math.round(x.share * 100)}%{x.supp ? ' · supplements' : ''}</Text>
+                    </Pressable>
+                  ))}
+                </View>
+              </View>
+            )}
+            {(attention.over.length > 0 || attention.near.length > 0) && (
+              <Text style={[F.small, { marginBottom: attention.low.length ? S.md : 0 }]}>% of the upper limit: the most that’s safe a day, or the most advised from supplements alone. Going over a target with no limit, like vitamin C from fruit, isn’t shown because it isn’t harmful.</Text>
             )}
             {attention.low.length > 0 && (
               <View>
