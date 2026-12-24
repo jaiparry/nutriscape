@@ -198,7 +198,7 @@ export default function Today() {
 
       {/* Water */}
       <View style={{ height: S.lg }} />
-      <WaterCard date={date} total={amount('water')} drinks={totals.drinksMl} target={targets.water?.target} />
+      <WaterCard date={date} total={amount('water')} drinks={totals.drinksMl} target={targets.water?.target} entries={entries} />
 
       {/* Supplements */}
       {supplements.some((s) => s.active) && (

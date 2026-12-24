@@ -15,7 +15,10 @@ export function SessionList({ sessions, onRemove, empty = 'Rest day' }: { sessio
       {sessions.map((s, i) => (
         <View key={i} style={styles.row}>
           <View style={styles.dot} />
-          <Text style={[F.body, { flex: 1, fontSize: 15 }]}>{sessionLabel(s)}</Text>
+          <View style={{ flex: 1 }}>
+            <Text style={[F.body, { fontSize: 15 }]}>{sessionLabel(s)}</Text>
+            {(s.from || s.note) ? <Text style={F.small}>{[s.from, s.note].filter(Boolean).join(' · ')}</Text> : null}
+          </View>
           <Pressable hitSlop={10} accessibilityLabel="Remove session" onPress={() => { tap('select'); onRemove(i); }}>
             <Icon name="close" size={18} color={C.textFaint} />
           </Pressable>

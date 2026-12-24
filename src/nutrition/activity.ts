@@ -91,6 +91,10 @@ export const ACTIVITY_GROUPS = [...new Set(Object.values(ACTIVITIES).map((a) => 
 export interface Session {
   activity: string;
   minutes: number;
+  /** What this part was, when it came from a described workout (e.g. "5 × 5 min sparring rounds"). */
+  note?: string;
+  /** The workout it was part of (e.g. "BJJ class"), so the parts show together. */
+  from?: string;
 }
 
 export interface TrainingWeek {
