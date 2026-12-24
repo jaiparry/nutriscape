@@ -71,7 +71,7 @@ export default function WeekEditor() {
           </View>
           <SessionList sessions={draft.days[i]} onRemove={(j) => update(i, (ss) => ss.filter((_, k) => k !== j))} />
           {adding === i ? (
-            <SessionEditor onCancel={() => setAdding(null)} onAdd={(s) => { update(i, (ss) => [...ss, s]); setAdding(null); }} />
+            <SessionEditor onCancel={() => setAdding(null)} onAdd={(list) => { update(i, (ss) => [...ss, ...list]); setAdding(null); }} />
           ) : (
             <Pressable onPress={() => setAdding(i)} hitSlop={6} style={styles.add}>
               <Icon name="plus" size={16} color={C.aurora} />

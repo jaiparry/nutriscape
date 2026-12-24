@@ -4,7 +4,9 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { ACTIVITIES, ACTIVITY_GROUPS, type Session, sessionLabel } from '../nutrition/activity.ts';
 import { C, F, S } from '../theme/theme.ts';
 import { Icon } from './icons.tsx';
-import { Button, Chip, Field, tap } from './kit.tsx';
+import { Button, Chip, Field, Segmented, tap } from './kit.tsx';
+import { DescribeWorkout } from './DescribeWorkout.tsx';
+import { useApp } from '../state/store.ts';
 
 const MINUTES = [30, 45, 60, 75, 90, 120];
 
@@ -28,7 +30,9 @@ export function SessionList({ sessions, onRemove, empty = 'Rest day' }: { sessio
   );
 }
 
-export function SessionEditor({ onAdd, onCancel }: { onAdd: (s: Session) => void; onCancel: () => void }) {
+export function SessionEditor({ onAdd, onCancel }: { onAdd: (s: Session[]) => void; onCancel: () => void }) {
+  const hasKey = useApp((s) => !!s.geminiKey);
+  const [mode, setMode] = useState<'describe' | 'pick'>(hasKey ? 'describe' : 'pick');
   const [group, setGroup] = useState(ACTIVITY_GROUPS[0]);
   const [activity, setActivity] = useState('weights');
   const [minutes, setMinutes] = useState('60');
@@ -37,6 +41,9 @@ export function SessionEditor({ onAdd, onCancel }: { onAdd: (s: Session) => void
   const options = Object.entries(ACTIVITIES).filter(([, a]) => a.group === group);
   return (
     <View style={styles.box}>
+      <Segmented<'describe' | 'pick'> value={mode} onChange={setMode} options={[{ value: 'describe', label: 'Describe it' }, { value: 'pick', label: 'Pick from list' }]} />
+      <View style={{ height: S.md }} />
+      {mode === 'describe' ? <DescribeWorkout onUse={onAdd} onCancel={onCancel} /> : <>
       <Text style={[F.tiny, { marginBottom: S.sm }]}>What</Text>
       <View style={styles.chips}>
         {ACTIVITY_GROUPS.map((g) => (
@@ -59,8 +66,9 @@ export function SessionEditor({ onAdd, onCancel }: { onAdd: (s: Session) => void
       <Text style={F.small}>Count the time you were actually training: leave out changing and long chats between sets.</Text>
       <View style={{ flexDirection: 'row', gap: S.sm, marginTop: S.md }}>
         <Button title="Cancel" kind="ghost" small onPress={onCancel} style={{ flex: 1 }} />
-        <Button title="Add session" small disabled={!valid} onPress={() => { tap('success'); onAdd({ activity, minutes: mins }); }} style={{ flex: 1 }} />
+        <Button title="Add session" small disabled={!valid} onPress={() => { tap('success'); onAdd([{ activity, minutes: mins }]); }} style={{ flex: 1 }} />
       </View>
+      </>}
     </View>
   );
 }
